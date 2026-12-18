@@ -16,8 +16,9 @@ algebra that projects onto each block.
 
 Conventions used throughout: partitions are plain tuples in weakly decreasing order, tableaux are
 tuples of tuples, and permutations are 0-indexed one-line tuples. Nothing is a custom class, so
-everything composes with ordinary Python. Requires Python >= 3.9; the only runtime dependency is
-`numpy`.
+everything composes with ordinary Python. Requires Python >= 3.10; the only runtime dependency is
+`numpy`. A compiled C++ extension speeds up the expensive routines, with a pure-Python fallback that
+gives the same results; `schur_weyl.backend()` says which is in use.
 
 ## Install
 
@@ -26,7 +27,8 @@ pip install schur-weyl
 ```
 
 For local development (clone the repo, run the tests), install editable with the `dev` extra,
-which pulls in `pytest` and `ruff`:
+which pulls in `pytest` and `ruff` and compiles the extension (a C++17 compiler is needed; MSVC on
+Windows):
 
 ```bash
 pip install -e ".[dev]"

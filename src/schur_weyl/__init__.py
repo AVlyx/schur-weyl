@@ -19,9 +19,11 @@ and the linear algebra that projects onto each block.
 pip install schur-weyl
 ```
 
-Requires Python ≥ 3.9. The only runtime dependency is `numpy`. For local
-development, install it editable with the `dev` extra, which adds `pytest` and
-`ruff`:
+Requires Python ≥ 3.10. The only runtime dependency is `numpy`. A compiled C++
+extension speeds up the expensive routines; without it, the same results come
+from the pure-Python implementation, and `backend()` says which one is in use.
+For local development, install it editable with the `dev` extra, which adds
+`pytest` and `ruff` and compiles the extension:
 
 ```bash
 pip install -e ".[dev]"
@@ -62,6 +64,7 @@ character orthogonality, $P_\lambda^2 = P_\lambda$ — rather than fixed outputs
 License.
 """
 
+from ._backend import backend
 from .young_diagrams import partitions, partition_conjugate, hook_lenght, cells, majorizes, addable_corners, removable_corners, is_in_partition
 from .dimensions import dim_specht, dim_weyl
 from .tableaux import standard_young_tableaux, semi_standard_young_tableau_by_content, semi_standard_young_tableau, kostka, kostka_matrix, inverse_kostka_matrix, reverse_reading_word

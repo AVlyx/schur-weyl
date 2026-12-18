@@ -15,15 +15,24 @@ This package implements the combinatorics and linear algebra needed to work with
 
 ## Installation
 
-Requires Python ≥ 3.9.
+Requires Python ≥ 3.10.
 
 ```bash
 pip install schur-weyl
 ```
 
-The package itself only depends on `numpy`. For local development (cloning the repo, running the test suite), install it editable with the `dev` extra instead, which pulls in `pytest` and `ruff`:
+The package itself only depends on `numpy`. The wheels include a compiled C++ extension for the expensive routines; where no wheel fits your platform, pip builds it from source, which needs a C++17 compiler. Every routine also has a pure-Python implementation, which gives the same results and is used whenever the extension is missing. `schur_weyl.backend()` says which one is in use, and setting the environment variable `SCHUR_WEYL_PURE_PYTHON=1` before importing forces the pure-Python one.
+
+For local development (cloning the repo, running the test suite), install it editable with the `dev` extra instead, which pulls in `pytest` and `ruff` and compiles the extension:
 
 ```bash
+pip install -e ".[dev]"
+```
+
+Rerun it after changing the C++ code in [`src/cpp/`](src/cpp). On Windows the extension must be built with MSVC (Visual Studio with the C++ workload). If CMake picks another compiler, such as the MinGW one that ships with Strawberry Perl, the build stops and asks you to choose a Visual Studio generator:
+
+```powershell
+$env:CMAKE_GENERATOR = "Visual Studio 17 2022"
 pip install -e ".[dev]"
 ```
 
@@ -93,7 +102,7 @@ pytest                                     # the test suite
 pytest --doctest-modules src/schur_weyl    # the examples in the docstrings
 ```
 
-Tests live in [`tests/`](tests) and mirror the module layout; most assert closed-form identities (e.g. $\sum_\lambda (f^\lambda)^2 = n!$, character-table orthogonality, $P_\lambda^2 = P_\lambda$, the Jucys–Murphy elements acting diagonally with the contents as eigenvalues) rather than fixed expected outputs. CI runs both on Python 3.9–3.13.
+Tests live in [`tests/`](tests) and mirror the module layout; most assert closed-form identities (e.g. $\sum_\lambda (f^\lambda)^2 = n!$, character-table orthogonality, $P_\lambda^2 = P_\lambda$, the Jucys–Murphy elements acting diagonally with the contents as eigenvalues) rather than fixed expected outputs. CI runs both on Python 3.10–3.14 (and on Windows and macOS), once against the compiled extension and once with `SCHUR_WEYL_PURE_PYTHON=1`.
 
 ## Documentation
 

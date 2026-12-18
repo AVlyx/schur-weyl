@@ -10,27 +10,45 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        os: [ubuntu-latest]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        include:
+          # one run per other platform, to catch compiler differences
+          - os: windows-latest
+            python-version: "3.13"
+          - os: macos-latest
+            python-version: "3.13"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install package and dev dependencies
-        run: python -m pip install -e ".[dev]"
+      - name: Build and install the package with dev dependencies
+        run: python -m pip install -v -e ".[dev]"
 
       - name: Import smoke test
-        run: python -c "import schur_weyl"
+        run: python -c "import schur_weyl; print(schur_weyl.backend())"
 
-      - name: Run tests
+      # The compiled extension must have been built and loaded here.
+      - name: Run tests (C++ backend)
         run: python -m pytest
+        env:
+          SCHUR_WEYL_REQUIRE_CORE: "1"
 
-      - name: Run doctests
+      - name: Run doctests (C++ backend)
         run: python -m pytest --doctest-modules src/schur_weyl
+        env:
+          SCHUR_WEYL_REQUIRE_CORE: "1"
+
+      # The pure-Python reference implementation is the fallback and the test oracle.
+      - name: Run tests (pure-Python backend)
+        run: python -m pytest
+        env:
+          SCHUR_WEYL_PURE_PYTHON: "1"
