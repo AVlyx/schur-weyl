@@ -54,7 +54,7 @@ def standard_young_tableaux(lam: tuple[int, ...]) -> Generator[tuple[tuple[int, 
     """
     core = _backend.core
     parts = _backend.core_partition(lam) if core is not None else None
-    if parts is not None:
+    if core is not None and parts is not None:
         yield from core.standard_young_tableaux(parts)
         return
     yield from _standard_young_tableaux_python(lam)
@@ -104,7 +104,7 @@ def semi_standard_young_tableau(lam: tuple[int, ...], d: int) -> Generator[tuple
     """
     core = _backend.core
     parts = _backend.core_partition(lam) if core is not None else None
-    if parts is not None and type(d) is int and abs(d) < 2**31:
+    if core is not None and parts is not None and type(d) is int and abs(d) < 2**31:
         yield from core.semi_standard_young_tableaux(parts, d)
         return
     yield from _semi_standard_young_tableau_python(lam, d)
@@ -155,7 +155,7 @@ def semi_standard_young_tableau_by_content(lam: tuple[int, ...], content: tuple[
     """
     core = _backend.core
     parts = _backend.core_partition(lam) if core is not None else None
-    if parts is not None and all(type(c) is int and abs(c) < 2**62 for c in content):
+    if core is not None and parts is not None and all(type(c) is int and abs(c) < 2**62 for c in content):
         yield from core.semi_standard_young_tableaux_by_content(parts, list(content))
         return
     yield from _semi_standard_young_tableau_by_content_python(lam, content)

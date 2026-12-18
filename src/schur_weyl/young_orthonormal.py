@@ -65,7 +65,7 @@ def _young_generator_data(lam):
     """
     core = _backend.core
     parts = _backend.core_partition(lam) if core is not None else None
-    if parts is not None:
+    if core is not None and parts is not None:
         axial, partner = core.young_generators(parts)
     else:
         basis = syt_basis(lam)

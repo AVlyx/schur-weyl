@@ -185,6 +185,7 @@ def _jucys_murphy_projection(vectors: np.ndarray, T0, d: int, content: tuple[int
         return core.jucys_murphy_projection(np.ascontiguousarray(vectors, dtype=np.float64), adjacent, n, steps)
     words = _weight_spaces(d, n)[1][content]
     moves_k = None
+    moves: list[np.ndarray] = []  # set on the first step, as moves_k starts as None
     for k, target, c in steps:
         if k != moves_k:
             moves = [np.searchsorted(words, _swap_positions(d, n, words, a, k - 1)) for a in range(k - 1)]

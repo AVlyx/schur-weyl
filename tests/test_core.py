@@ -22,8 +22,9 @@ from schur_weyl.tableaux import (
 )
 from schur_weyl.young_diagrams import _partitions_python
 
+if _backend.core is None:
+    pytest.skip(f"compiled extension not loaded: {_backend.unavailable_reason}", allow_module_level=True)
 core = _backend.core
-pytestmark = pytest.mark.skipif(core is None, reason=f"compiled extension not loaded: {_backend.unavailable_reason}")
 
 
 def _shapes(max_n):
@@ -80,7 +81,9 @@ def test_kostka_and_inverse(n):
     table = core.kostka_matrix(n)
     assert table.tolist() == [list(row) for row in expected]
     inverse = core.unitriangular_inverse(table)
-    assert inverse.tolist() == _unitriangular_inverse(expected, object).tolist()
+    exact = _unitriangular_inverse(expected, object)
+    assert inverse is not None and exact is not None
+    assert inverse.tolist() == exact.tolist()
 
 
 def test_unitriangular_inverse_overflow_and_errors():

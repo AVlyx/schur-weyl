@@ -37,7 +37,7 @@ if os.environ.get("SCHUR_WEYL_PURE_PYTHON", "") not in ("", "0"):
     unavailable_reason = "disabled by the SCHUR_WEYL_PURE_PYTHON environment variable"
 else:
     try:
-        from . import _core as core
+        from . import _core as core  # pyright: ignore[reportMissingModuleSource] (compiled; typed by _core.pyi)
     except ImportError as error:
         unavailable_reason = f"the compiled extension could not be imported: {error}"
 

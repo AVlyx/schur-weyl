@@ -29,8 +29,9 @@ from schur_weyl.young_orthonormal import (
     young_orthogonal,
 )
 
+if _backend.core is None:
+    pytest.skip(f"compiled extension not loaded: {_backend.unavailable_reason}", allow_module_level=True)
 core = _backend.core
-pytestmark = pytest.mark.skipif(core is None, reason=f"compiled extension not loaded: {_backend.unavailable_reason}")
 
 SHAPES = [lam for n in range(1, 8) for lam in _partitions_python(n, n, n, 0)]
 

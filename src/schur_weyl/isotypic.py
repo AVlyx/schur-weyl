@@ -225,7 +225,7 @@ def _jucys_murphy_isotypic(tensor: np.ndarray, lam: tuple[int, ...]) -> np.ndarr
     if core is not None and tensor.dtype in (np.dtype(np.float64), np.dtype(np.complex128)):
         return _jucys_murphy_isotypic_core(core, np.ascontiguousarray(tensor), lam)
     levels, _ = _jucys_murphy_plan(lam)
-    current = {(): tensor}
+    current: dict[tuple[int, ...], np.ndarray] = {(): tensor}
     for k, level in enumerate(levels):
         following: dict[tuple[int, ...], np.ndarray] = {}
         for mu, num_corners, children in level:
@@ -241,7 +241,7 @@ def _jucys_murphy_isotypic(tensor: np.ndarray, lam: tuple[int, ...]) -> np.ndarr
                         part = a * power
                     else:
                         part += a * power
-                following[nu] = part
+                following[nu] = part if part is not None else np.zeros_like(tensor)
         current = following
     return current[lam]
 
@@ -251,7 +251,7 @@ def _jucys_murphy_isotypic_core(core, tensor: np.ndarray, lam: tuple[int, ...]) 
     tensor: each X_{k+1} is one pass over the tensor, and each linear combination of its powers
     is one pass with no temporaries."""
     levels, _ = _jucys_murphy_plan(lam)
-    current = {(): tensor}
+    current: dict[tuple[int, ...], np.ndarray] = {(): tensor}
     for k, level in enumerate(levels):
         following: dict[tuple[int, ...], np.ndarray] = {}
         for mu, num_corners, children in level:

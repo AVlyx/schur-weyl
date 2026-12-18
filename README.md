@@ -33,7 +33,7 @@ For local development (cloning the repo, running the test suite), install it edi
 pip install -e ".[dev]"
 ```
 
-Rerun it after changing the C++ code in [`src/cpp/`](src/cpp). On Windows the extension must be built with MSVC (Visual Studio with the C++ workload). If CMake picks another compiler, such as the MinGW one that ships with Strawberry Perl, the build stops and asks you to choose a Visual Studio generator:
+Rerun it after changing the C++ code in [`src/cpp/`](src/cpp). If you change the bindings in `core.cpp`, also regenerate the type stub that editors and type checkers read, `src/schur_weyl/_core.pyi` (a test checks that it lists every name): `python -m nanobind.stubgen -q --exclude-values -m schur_weyl._core -o src/schur_weyl/_core.pyi`. On Windows the extension must be built with MSVC (Visual Studio with the C++ workload). If CMake picks another compiler, such as the MinGW one that ships with Strawberry Perl, the build stops and asks you to choose a Visual Studio generator:
 
 ```powershell
 $env:CMAKE_GENERATOR = "Visual Studio 17 2022"
