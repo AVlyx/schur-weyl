@@ -30,6 +30,7 @@ Examples:
 from functools import lru_cache
 from math import factorial, prod
 
+from . import _backend
 from .character import _character
 from .symmetric_group import (
     permutation_conjugacy_class_size,
@@ -46,6 +47,9 @@ def _class_sizes(n: int) -> tuple[int, ...]:
 @lru_cache(maxsize=None)
 def _character_row(lam: tuple[int, ...]) -> tuple[int, ...]:
     """chi^lam on every conjugacy class of S_|lam|, in partitions(|lam|) order."""
+    core = _backend.core
+    if core is not None and _backend.core_partition(lam) is not None and sum(lam) <= core.MAX_CHARACTER_N:
+        return tuple(core.character_row(lam).tolist())
     return tuple(_character(lam, rho) for rho in permutation_conjugacy_classes(sum(lam)))
 
 

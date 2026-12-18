@@ -23,6 +23,10 @@ Examples:
 
 from typing import Generator, Optional
 
+from . import _backend
+
+_INT64_SAFE = 2**62
+
 
 def partitions(
     k: int,
@@ -78,6 +82,15 @@ def partitions(
         max_height = k
     if min_height is None:
         min_height = 0
+    core = _backend.core
+    if core is not None and all(type(x) is int and abs(x) < _INT64_SAFE for x in (k, max_part, min_height, max_height)):
+        yield from core.partitions(k, max_part, min_height, max_height)
+        return
+    yield from _partitions_python(k, max_part, max_height, min_height)
+
+
+def _partitions_python(k: int, max_part: int, max_height: int, min_height: int) -> Generator[tuple[int, ...], None, None]:
+    """The pure-Python reference for partitions, with every bound given."""
     if k == 0:
         if min_height <= 0:
             yield ()
@@ -86,7 +99,7 @@ def partitions(
         return
 
     for first in range(min(k, max_part), 0, -1):
-        for rest in partitions(k - first, first, max_height - 1, min_height=min_height - 1):
+        for rest in _partitions_python(k - first, first, max_height - 1, min_height - 1):
             yield (first,) + rest
 
 

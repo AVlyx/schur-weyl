@@ -19,6 +19,8 @@ Examples:
 # Made by Claude
 
 from functools import lru_cache
+
+from . import _backend
 from .young_diagrams import partitions
 
 # ------------------------------------------------------------- border strips
@@ -92,7 +94,21 @@ def character(lam: tuple[int, ...], cycle_type: tuple[int, ...]) -> int:
 
 def character_table(n: int):
     """(rows, cols, table) with rows/cols the partitions of n in the order
-    produced by partitions(n), and `table[a][b] = chi^{rows[a]}(cols[b])`."""
+    produced by partitions(n), and `table[a][b] = chi^{rows[a]}(cols[b])`.
+
+    The compiled kernel builds the whole table at once for n <= 35, sharing the work between
+    cycle types with a common prefix; beyond that, entries are computed one by one.
+
+    Examples:
+        >>> rows, cols, table = character_table(3)
+        >>> rows
+        [(3,), (2, 1), (1, 1, 1)]
+        >>> table
+        [[1, 1, 1], [-1, 0, 2], [1, -1, 1]]
+    """
     ps = list(partitions(n))
+    core = _backend.core
+    if core is not None and type(n) is int and 0 <= n <= core.MAX_CHARACTER_N:
+        return ps, ps, core.character_table(n).tolist()
     table = [[character(lam, mu) for mu in ps] for lam in ps]
     return ps, ps, table

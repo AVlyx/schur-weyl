@@ -26,6 +26,10 @@ endif()
 
 # STABLE_ABI: one abi3 extension for CPython 3.12+ (ignored on older versions).
 # NOMINSIZE: optimise for speed (-O3) rather than size, the nanobind default.
-nanobind_add_module(_core STABLE_ABI NOMINSIZE src/cpp/core.cpp)
+nanobind_add_module(_core STABLE_ABI NOMINSIZE
+  src/cpp/core.cpp
+  src/cpp/combinatorics.cpp
+  src/cpp/partitions.cpp
+  src/cpp/tableaux.cpp)
 
 install(TARGETS _core LIBRARY DESTINATION schur_weyl)
