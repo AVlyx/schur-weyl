@@ -8,6 +8,7 @@ find_package(Python 3.10 REQUIRED
   COMPONENTS Interpreter Development.Module
   OPTIONAL_COMPONENTS Development.SABIModule)
 find_package(nanobind CONFIG REQUIRED)
+find_package(Threads REQUIRED)
 
 # The python.org (MSVC-built) CPython needs an MSVC-built extension: a MinGW build compiles but
 # fails to import, because Python does not search PATH for the MinGW runtime DLLs.
@@ -29,9 +30,12 @@ endif()
 nanobind_add_module(_core STABLE_ABI NOMINSIZE
   src/cpp/core.cpp
   src/cpp/combinatorics.cpp
+  src/cpp/parallel.cpp
   src/cpp/partitions.cpp
   src/cpp/tableaux.cpp
   src/cpp/tensor.cpp
   src/cpp/young.cpp)
+
+target_link_libraries(_core PRIVATE Threads::Threads)
 
 install(TARGETS _core LIBRARY DESTINATION schur_weyl)

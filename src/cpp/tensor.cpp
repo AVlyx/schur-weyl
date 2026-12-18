@@ -5,6 +5,8 @@
 #include <complex>
 #include <stdexcept>
 
+#include "parallel.hpp"
+
 namespace sw {
 
 // ------------------------------------------------------------------ Jucys-Murphy
@@ -16,10 +18,10 @@ namespace {
 // Row (block, la, mid, lk) reads row (block, lk, mid, la): the letters of factors a and k swap.
 template <class T>
 void add_transposition(const T* w, T* out, int64_t d, int64_t span, int64_t first, int64_t last,
-                       size_t inner, bool assign) {
-    const int64_t mids = span / d;
+                       size_t inner, bool assign, int64_t first_mid = 0, int64_t last_mid = -1) {
+    if (last_mid < 0) last_mid = span / d;
     for (int64_t block = first; block < last; block += d * span) {
-        for (int64_t mid = 0; mid < mids; ++mid) {
+        for (int64_t mid = first_mid; mid < last_mid; ++mid) {
             const int64_t base = block + mid * d;
             for (int64_t la = 0; la < d; ++la) {
                 for (int64_t lk = 0; lk < d; ++lk) {
@@ -38,6 +40,43 @@ void add_transposition(const T* w, T* out, int64_t d, int64_t span, int64_t firs
     }
 }
 
+// add_transposition over a range of units: unit u is (block, mid) = (u / mids, u % mids), the
+// d * d rows (block, la, mid, lk) for all letters la, lk. Units are independent of each other.
+template <class T>
+void add_transposition_units(const T* w, T* out, int64_t d, int64_t span, size_t first_unit,
+                             size_t last_unit, size_t inner, bool assign) {
+    const size_t mids = static_cast<size_t>(span / d);
+    size_t block = first_unit / mids, mid = first_unit % mids;
+    for (size_t u = first_unit; u < last_unit; ++u) {
+        const int64_t row = static_cast<int64_t>(block) * d * span;
+        add_transposition(w, out, d, span, row, row + d * span, inner, assign, static_cast<int64_t>(mid),
+                          static_cast<int64_t>(mid) + 1);
+        if (++mid == mids) {
+            mid = 0;
+            ++block;
+        }
+    }
+}
+
+// Elements a parallel chunk should cover at least, so that threads pay off.
+constexpr size_t kMinChunkElements = 32768;
+
+// out[begin:end] += sum_i coefficients[i] * arrays[i][begin:end], in chunks so that every array's
+// chunk stays in cache while it is read. A plain function: MSVC vectorises it worse in a lambda.
+template <class T>
+void combine_range(const double* coefficients, const T* const* arrays, size_t count, T* out, size_t begin,
+                   size_t end) {
+    constexpr size_t kChunk = 2048;
+    for (size_t first = begin; first < end; first += kChunk) {
+        const size_t last = std::min(end, first + kChunk);
+        for (size_t i = 0; i < count; ++i) {
+            const double c = coefficients[i];
+            const T* from = arrays[i];
+            for (size_t j = first; j < last; ++j) out[j] += c * from[j];
+        }
+    }
+}
+
 }  // namespace
 
 template <class T>
@@ -52,34 +91,35 @@ void jucys_murphy_apply(const T* w, T* out, int64_t d, int k, size_t inner) {
     // (a k) only moves rows within blocks of d * span[a] rows. The transpositions whose blocks fit
     // in cache are applied block by block, all of them while the block is in cache; the others,
     // the first few a, get a streaming pass each. Every entry still adds its terms in the order
-    // a = 0, 1, ..., k - 1.
-    const int64_t cache_rows = std::max<int64_t>(1, static_cast<int64_t>(32768 / std::max<size_t>(inner, 1)));
+    // a = 0, 1, ..., k - 1. Threads split the units of a pass, or the tiles.
+    inner = std::max<size_t>(inner, 1);
+    const int64_t cache_rows = std::max<int64_t>(1, static_cast<int64_t>(32768 / inner));
     int split = 0;
     while (split < k && d * span[split] > cache_rows) ++split;
-    for (int a = 0; a < split; ++a) add_transposition(w, out, d, span[a], 0, rows, inner, a == 0);
+    const size_t units = static_cast<size_t>(rows / (d * d));
+    const size_t min_units = std::max<size_t>(1, kMinChunkElements / (static_cast<size_t>(d * d) * inner));
+    for (int a = 0; a < split; ++a) {
+        parallel_for(units, min_units, [&](size_t first, size_t last) {
+            add_transposition_units(w, out, d, span[a], first, last, inner, a == 0);
+        });
+    }
     if (split < k) {
         const int64_t tile = d * span[split];
-        for (int64_t first = 0; first < rows; first += tile) {
-            for (int a = split; a < k; ++a) {
-                add_transposition(w, out, d, span[a], first, first + tile, inner, a == 0);
+        parallel_for(static_cast<size_t>(rows / tile), 1, [&](size_t first, size_t last) {
+            for (size_t t = first; t < last; ++t) {
+                const int64_t row = static_cast<int64_t>(t) * tile;
+                for (int a = split; a < k; ++a) add_transposition(w, out, d, span[a], row, row + tile, inner, a == 0);
             }
-        }
+        });
     }
 }
 
 template <class T>
 void linear_combination(const std::vector<double>& coefficients, const std::vector<const T*>& arrays,
                         T* out, size_t size) {
-    // In chunks, so that every array's chunk stays in cache while it is read.
-    constexpr size_t kChunk = 2048;
-    for (size_t first = 0; first < size; first += kChunk) {
-        const size_t last = std::min(size, first + kChunk);
-        for (size_t i = 0; i < arrays.size(); ++i) {
-            const double c = coefficients[i];
-            const T* from = arrays[i];
-            for (size_t j = first; j < last; ++j) out[j] += c * from[j];
-        }
-    }
+    parallel_for(size, 2 * kMinChunkElements, [&](size_t begin, size_t end) {
+        combine_range(coefficients.data(), arrays.data(), arrays.size(), out, begin, end);
+    });
 }
 
 void jucys_murphy_projection(double* vectors, size_t m, const int64_t* adjacent, size_t num_words,
@@ -153,26 +193,62 @@ void check_walk(const PackedIsometries& isometries, const TableauWalk& walk, siz
     }
 }
 
-// Calls visit(a, V_{T_a}) for every node of the walk, keeping only the current path.
+// V of node i, from the vector of its parent, into path[depth[i]].
+void step_isometry(const PackedIsometries& isometries, const TableauWalk& walk, size_t i,
+                   std::vector<std::vector<double>>& path) {
+    const size_t entries = isometries.entries;
+    const size_t depth = static_cast<size_t>(walk.depth[i]);
+    if (path.size() <= depth) path.resize(depth + 1, std::vector<double>(entries));
+    double* v = path[depth].data();
+    if (depth == 0) {
+        std::copy(isometries.v0, isometries.v0 + entries, v);
+        return;
+    }
+    const double* parent = path[depth - 1].data();
+    const int64_t* move = isometries.moves + static_cast<size_t>(walk.k[i] - 1) * entries;
+    const double r = walk.r[i];
+    const double norm = std::sqrt(1.0 - r * r);
+    for (size_t e = 0; e < entries; ++e) v[e] = (parent[move[e]] - r * parent[e]) / norm;
+}
+
+// Calls visit(a, V_{T_a}) for every node of the walk. Threads take contiguous ranges of nodes;
+// a range first rebuilds the vectors of its first node's ancestors (the last node before it at
+// each smaller depth), then keeps only the current path. Ranges start at shallow nodes, the
+// shallowest near each even split point, so that rebuilding costs little. Each vector is
+// computed from the same parent as in a serial walk, so the results do not depend on the split.
 template <class Visit>
 void walk_isometries(const PackedIsometries& isometries, const TableauWalk& walk, Visit visit) {
-    const size_t entries = isometries.entries;
-    std::vector<std::vector<double>> path;
-    for (size_t i = 0; i < walk.nodes; ++i) {
-        const size_t depth = static_cast<size_t>(walk.depth[i]);
-        if (path.size() <= depth) path.resize(depth + 1, std::vector<double>(entries));
-        double* v = path[depth].data();
-        if (depth == 0) {
-            std::copy(isometries.v0, isometries.v0 + entries, v);
-        } else {
-            const double* parent = path[depth - 1].data();
-            const int64_t* move = isometries.moves + static_cast<size_t>(walk.k[i] - 1) * entries;
-            const double r = walk.r[i];
-            const double norm = std::sqrt(1.0 - r * r);
-            for (size_t e = 0; e < entries; ++e) v[e] = (parent[move[e]] - r * parent[e]) / norm;
+    const size_t nodes = walk.nodes;
+    const size_t min_nodes = std::max<size_t>(2, 8 * kMinChunkElements / std::max<size_t>(isometries.entries, 1));
+    const size_t ranges = std::max<size_t>(1, std::min(nodes / min_nodes, static_cast<size_t>(num_threads()) * 2));
+    std::vector<size_t> bounds{0};
+    for (size_t c = 1; c < ranges; ++c) {
+        const size_t ideal = c * nodes / ranges, window = nodes / (4 * ranges);
+        size_t best = ideal;
+        for (size_t i = ideal - std::min(ideal, window); i <= std::min(nodes - 1, ideal + window); ++i) {
+            if (walk.depth[i] < walk.depth[best]) best = i;
         }
-        visit(static_cast<size_t>(walk.index[i]), v);
+        if (best > bounds.back()) bounds.push_back(best);
     }
+    bounds.push_back(nodes);
+    parallel_for(bounds.size() - 1, 1, [&](size_t first_range, size_t last_range) {
+        for (size_t range = first_range; range < last_range; ++range) {
+            const size_t first = bounds[range], last = bounds[range + 1];
+            std::vector<size_t> ancestors;
+            for (size_t i = first, depth = static_cast<size_t>(walk.depth[first]); depth > 0 && i-- > 0;) {
+                if (static_cast<size_t>(walk.depth[i]) == depth - 1) {
+                    ancestors.push_back(i);
+                    --depth;
+                }
+            }
+            std::vector<std::vector<double>> path;
+            for (size_t j = ancestors.size(); j-- > 0;) step_isometry(isometries, walk, ancestors[j], path);
+            for (size_t i = first; i < last; ++i) {
+                step_isometry(isometries, walk, i, path);
+                visit(static_cast<size_t>(walk.index[i]), path[static_cast<size_t>(walk.depth[i])].data());
+            }
+        }
+    });
 }
 
 }  // namespace

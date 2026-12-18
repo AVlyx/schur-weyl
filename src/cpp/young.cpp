@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "parallel.hpp"
 #include "tableaux.hpp"
 
 namespace sw {
@@ -60,27 +61,18 @@ YoungGenerators young_generators(const Partition& lam) {
     return out;
 }
 
-std::vector<double> orthogonal_product(size_t f, size_t num_generators, const double* diag,
-                                       const double* off, const int64_t* partner,
-                                       const std::vector<int64_t>& steps) {
-    for (int64_t step : steps) {
-        if (step < 0 || static_cast<size_t>(step) >= num_generators) {
-            throw std::invalid_argument("the permutation moves more points than the partition has cells");
-        }
-    }
-    for (size_t i = 0; i < num_generators * f; ++i) {
-        if (partner[i] < 0 || static_cast<size_t>(partner[i]) >= f) {
-            throw std::invalid_argument("partner index out of range");
-        }
-    }
+namespace {
 
-    // Row j of the product is e_j^T rho(s_{i_1}) ... rho(s_{i_m}); as the generators are
-    // symmetric it is rho(s_{i_m}) ... rho(s_{i_1}) e_j, a column pushed through the steps in
-    // order. Rows are independent, so they go through all the steps in blocks that stay in cache.
-    constexpr size_t kBlock = 32;
-    std::vector<double> product(f * f, 0.0);
+constexpr size_t kProductBlock = 32;
+
+// Rows [first_block * kProductBlock, last_block * kProductBlock) of orthogonal_product. A plain
+// function with value parameters: inside a lambda MSVC compiles these loops three times slower.
+void product_rows(size_t f, const double* diag, const double* off, const int64_t* partner,
+                  const std::vector<int64_t>& steps, size_t first_block, size_t last_block, double* out) {
+    constexpr size_t kBlock = kProductBlock;
     std::vector<double> current(f * kBlock), next(f * kBlock);
-    for (size_t first = 0; first < f; first += kBlock) {
+    for (size_t block = first_block; block < last_block; ++block) {
+        const size_t first = block * kBlock;
         const size_t width = std::min(kBlock, f - first);
         std::fill(current.begin(), current.end(), 0.0);
         for (size_t j = 0; j < width; ++j) current[(first + j) * kBlock + j] = 1.0;
@@ -103,10 +95,38 @@ std::vector<double> orthogonal_product(size_t f, size_t num_generators, const do
             std::swap(current, next);
         }
         for (size_t j = 0; j < width; ++j) {
-            double* row = &product[(first + j) * f];
+            double* row = out + (first + j) * f;
             for (size_t b = 0; b < f; ++b) row[b] = current[b * kBlock + j];
         }
     }
+}
+
+}  // namespace
+
+std::vector<double> orthogonal_product(size_t f, size_t num_generators, const double* diag,
+                                       const double* off, const int64_t* partner,
+                                       const std::vector<int64_t>& steps) {
+    for (int64_t step : steps) {
+        if (step < 0 || static_cast<size_t>(step) >= num_generators) {
+            throw std::invalid_argument("the permutation moves more points than the partition has cells");
+        }
+    }
+    for (size_t i = 0; i < num_generators * f; ++i) {
+        if (partner[i] < 0 || static_cast<size_t>(partner[i]) >= f) {
+            throw std::invalid_argument("partner index out of range");
+        }
+    }
+
+    // Row j of the product is e_j^T rho(s_{i_1}) ... rho(s_{i_m}); as the generators are
+    // symmetric it is rho(s_{i_m}) ... rho(s_{i_1}) e_j, a column pushed through the steps in
+    // order. Rows are independent, so they go through all the steps in blocks that stay in cache.
+    std::vector<double> product(f * f, 0.0);
+    const size_t blocks = (f + kProductBlock - 1) / kProductBlock;
+    const size_t work = std::max<size_t>(1, steps.size() * f * kProductBlock);
+    double* const out = product.data();
+    parallel_for(blocks, std::max<size_t>(1, 262144 / work), [=, &steps](size_t first, size_t last) {
+        product_rows(f, diag, off, partner, steps, first, last, out);
+    });
     return product;
 }
 

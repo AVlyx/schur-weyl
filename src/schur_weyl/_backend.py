@@ -23,6 +23,7 @@ other.
 from __future__ import annotations
 
 import os
+import warnings
 from types import ModuleType
 from typing import Any
 
@@ -39,6 +40,45 @@ else:
         from . import _core as core
     except ImportError as error:
         unavailable_reason = f"the compiled extension could not be imported: {error}"
+
+
+def get_num_threads() -> int:
+    """The number of threads the compiled tensor kernels may use, the calling thread included.
+
+    It defaults to the number of hardware threads, at most 8 (the kernels are limited by memory
+    bandwidth and stop scaling around there), or to the environment variable
+    SCHUR_WEYL_NUM_THREADS if it is set when schur_weyl is imported. The pure-Python
+    implementation always runs on one thread, so this is 1 when it is in use.
+
+    Examples:
+        >>> get_num_threads() >= 1
+        True
+    """
+    return 1 if core is None else core.get_num_threads()
+
+
+def set_num_threads(threads: int) -> None:
+    """Set the number of threads the compiled tensor kernels may use.
+
+    The kernels split the work so that every result is computed in the same order whatever
+    the number of threads: the outputs are identical, only the time changes. Small inputs run
+    on one thread regardless. Has no effect with the pure-Python implementation.
+
+    Args:
+        threads (int): At least 1; 1 runs everything on the calling thread.
+
+    Raises:
+        ValueError: If threads is not a positive int.
+
+    Examples:
+        >>> previous = get_num_threads()
+        >>> set_num_threads(1)
+        >>> set_num_threads(previous)
+    """
+    if type(threads) is not int or threads < 1:
+        raise ValueError(f"the number of threads must be a positive int, got {threads!r}")
+    if core is not None:
+        core.set_num_threads(threads)
 
 
 def backend() -> str:
@@ -74,3 +114,16 @@ def core_partition(lam: Any) -> tuple[int, ...] | None:
             return None
         previous = part
     return parts
+
+
+def _threads_from_environment() -> None:
+    value = os.environ.get("SCHUR_WEYL_NUM_THREADS", "").strip()
+    if not value:
+        return
+    try:
+        set_num_threads(int(value))
+    except ValueError:
+        warnings.warn(f"ignoring SCHUR_WEYL_NUM_THREADS={value!r}: expected a positive integer", stacklevel=2)
+
+
+_threads_from_environment()

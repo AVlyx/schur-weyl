@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "combinatorics.hpp"
+#include "parallel.hpp"
 #include "partitions.hpp"
 #include "tableaux.hpp"
 #include "tensor.hpp"
@@ -215,6 +216,10 @@ NB_MODULE(_core, m) {
     m.doc() = "Compiled kernels of schur_weyl (internal: use the public Python API).";
     m.attr("compiler") = compiler();
     m.attr("MAX_CHARACTER_N") = sw::kMaxCharacterN;
+
+    m.def("get_num_threads", &sw::num_threads, "The number of threads the tensor kernels may use.");
+    m.def("set_num_threads", &sw::set_num_threads, "threads"_a,
+          "Set the number of threads the tensor kernels may use (at least 1).");
 
     nb::class_<PartitionIterator>(m, "PartitionIterator")
         .def("__iter__", [](nb::object self) { return self; })
