@@ -246,3 +246,68 @@ def _block_diag(blocks):
         out[i : i + b.shape[0], i : i + b.shape[0]] = b
         i += b.shape[0]
     return out
+
+
+# apply_schur_transform
+
+
+@pytest.mark.parametrize("d, n", CASES)
+def test_apply_matches_matrix(d, n):
+    from schur_weyl.schur_transform import apply_schur_transform
+
+    rng = np.random.default_rng(d * 10 + n)
+    psi = rng.normal(size=(d,) * n) + 1j * rng.normal(size=(d,) * n)
+    blocks = apply_schur_transform(psi)
+    assert list(blocks) == list(schur_transform(d, n))
+    for lam, block in blocks.items():
+        assert block.shape == (dim_weyl(lam, d), dim_specht(lam))
+    flat = np.concatenate([block.reshape(-1) for block in blocks.values()])
+    assert np.allclose(flat, schur_transform_matrix(d, n) @ psi.reshape(-1))
+
+
+def test_apply_with_scattered_batch_axes():
+    from schur_weyl.schur_transform import apply_schur_transform
+
+    d, n = 2, 4
+    rng = np.random.default_rng(7)
+    tensor = rng.normal(size=(3, d, d, 5, d, d))
+    axes = (4, 1, 5, 2)  # factor slots in this order, axes 0 and 3 are the batch
+    blocks = apply_schur_transform(tensor, axes=axes)
+    U = schur_transform_matrix(d, n)
+    columns = np.moveaxis(tensor, axes, range(n)).reshape(d**n, 3, 5)
+    expected = np.einsum("ij,jbc->ibc", U, columns)
+    flat = np.concatenate([block.reshape(-1, 3, 5) for block in blocks.values()])
+    assert np.allclose(flat, expected)
+
+
+def test_apply_intertwines_the_permutation_action():
+    """The lam block of U P(sigma) psi is the lam block of U psi times rho^lam(sigma)^T."""
+    from schur_weyl.schur_transform import apply_schur_transform
+
+    d, n = 3, 5
+    rng = np.random.default_rng(8)
+    psi = rng.normal(size=d**n)
+    sigma = random_perm(rng, n)
+    before = apply_schur_transform(psi.reshape((d,) * n))
+    after = apply_schur_transform(psi[_perm_index_map(sigma, d)].reshape((d,) * n))
+    for lam in before:
+        assert np.allclose(after[lam], before[lam] @ young_orthogonal(lam, sigma).T)
+
+
+def test_apply_preserves_the_norm_at_larger_n():
+    from schur_weyl.schur_transform import apply_schur_transform
+
+    psi = np.random.default_rng(9).normal(size=(2,) * 12)
+    blocks = apply_schur_transform(psi)
+    assert np.isclose(sum(np.sum(block**2) for block in blocks.values()), np.sum(psi**2))
+
+
+def test_apply_errors():
+    from schur_weyl.schur_transform import apply_schur_transform
+
+    with pytest.raises(ValueError):
+        apply_schur_transform(np.zeros((2, 3)))
+    with pytest.raises(ValueError):
+        apply_schur_transform(np.zeros((2, 2)), axes=(0, 0))
+    with pytest.raises(ValueError):
+        apply_schur_transform(np.zeros((2, 2)), axes=())

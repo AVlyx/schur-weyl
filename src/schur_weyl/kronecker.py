@@ -28,14 +28,33 @@ Examples:
 """
 
 from functools import lru_cache
-from .symmetric_group import _z_for_permutation_conjugacy_class_size, permutation_conjugacy_classes
-from .character import character
-from math import prod
+from math import factorial, prod
+
+from .character import _character
+from .symmetric_group import (
+    permutation_conjugacy_class_size,
+    permutation_conjugacy_classes,
+)
 
 
-@lru_cache
+@lru_cache(maxsize=None)
+def _class_sizes(n: int) -> tuple[int, ...]:
+    """The sizes n! / z_rho of the conjugacy classes rho of S_n, in partitions(n) order."""
+    return tuple(permutation_conjugacy_class_size(rho) for rho in permutation_conjugacy_classes(n))
+
+
+@lru_cache(maxsize=None)
+def _character_row(lam: tuple[int, ...]) -> tuple[int, ...]:
+    """chi^lam on every conjugacy class of S_|lam|, in partitions(|lam|) order."""
+    return tuple(_character(lam, rho) for rho in permutation_conjugacy_classes(sum(lam)))
+
+
+@lru_cache(maxsize=None)
 def kronecker_coefficient(*partitions_: tuple[int, ...]) -> int:
     r"""Get the kronecker coefficient for multiple partitions.
+
+    The character sum is done in exact integer arithmetic, weighting each class by its
+    size n! / z_rho, and each partition's row of characters is computed once and cached.
 
     Args:
         *partitions_ (tuple[tuple[int, ...]]): The partitions
@@ -58,7 +77,8 @@ def kronecker_coefficient(*partitions_: tuple[int, ...]) -> int:
     k: int = sum(partitions_[0])
     if not all(sum(partition) == k for partition in partitions_):
         raise ValueError("All partitions_ must belong to the same symmetric group Sn")
-    ret = 0.0
-    for cycle_type in permutation_conjugacy_classes(k):
-        ret += prod(character(partition, cycle_type) for partition in partitions_) / _z_for_permutation_conjugacy_class_size(cycle_type)
-    return round(ret)
+    rows = [_character_row(tuple(part for part in partition if part)) for partition in partitions_]
+    total = sum(size * prod(chars) for size, *chars in zip(_class_sizes(k), *rows))
+    coefficient, remainder = divmod(total, factorial(k))
+    assert remainder == 0, "a character inner product must be an integer"
+    return coefficient

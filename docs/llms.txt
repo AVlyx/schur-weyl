@@ -141,10 +141,15 @@ permutation action `U(sigma)`, which shuffles the tensor factors:
     P_lambda = (f^lambda / n!) * sum over sigma in S_n of chi^lambda(sigma) U(sigma)
 
 `isotypic_proj` builds this as a dense `d^n x d^n` matrix, which gets expensive fast. When you only
-need to *apply* it, `apply_isotypic_proj` sums the transposed copies of the tensor directly, so
-nothing larger than the input is ever allocated. The `n` axes you name are the tensor factors, in
-slot order; every other axis is carried along untouched, which lets you project a batch of tensors,
-or one leg of a larger network, in a single call.
+need to *apply* it, `apply_isotypic_proj` works on the tensor directly and never allocates a
+`d^n x d^n` matrix. The `n` axes you name are the tensor factors, in slot order; every other axis is
+carried along untouched, which lets you project a batch of tensors, or one leg of a larger network,
+in a single call.
+
+The class sum has `n!` terms, so beyond small `n` both functions build `P_lambda` from the
+Jucys-Murphy elements `X_k = sum_{i<k} (i k)` instead: shape by shape inside `lambda`, a polynomial
+in `X_k` splits the isotypic blocks of `S_{k-1}` into those of `S_k`. That takes a number of passes
+over the tensor polynomial in `n`; whichever method needs fewer passes is used.
 
 ```python
 import numpy as np
@@ -185,10 +190,10 @@ schur_weyl_measure(spectrum=[0.7, 0.3], k=4)
 - [character](https://github.com/AVlyx/schur-weyl/blob/main/src/schur_weyl/character.py): Irreducible characters of `S_n` via the Murnaghan-Nakayama rule; full character tables
 - [symmetric_functions](https://github.com/AVlyx/schur-weyl/blob/main/src/schur_weyl/symmetric_functions.py): Schur polynomials (Jacobi-Trudi) and power-sum symmetric functions
 - [kronecker](https://github.com/AVlyx/schur-weyl/blob/main/src/schur_weyl/kronecker.py): Kronecker coefficients `g(lambda, mu, nu, ...)` -- the multiplicity of `S^lambda` in a tensor product of Specht modules -- as a character sum over conjugacy classes
-- [isotypic](https://github.com/AVlyx/schur-weyl/blob/main/src/schur_weyl/isotypic.py): Isotypic projectors on tensor space, built from class sums of the permutation action; `apply_isotypic_proj` applies `P_lambda` along chosen axes of a tensor without materialising the matrix
+- [isotypic](https://github.com/AVlyx/schur-weyl/blob/main/src/schur_weyl/isotypic.py): Isotypic projectors on tensor space, from class sums of the permutation action or, beyond small `n`, from Jucys-Murphy elements; `apply_isotypic_proj` applies `P_lambda` along chosen axes of a tensor without materialising the matrix
 - [sw_measure](https://github.com/AVlyx/schur-weyl/blob/main/src/schur_weyl/sw_measure.py): The Schur-Weyl measure for i.i.d. copies of a state
 - [young_orthonormal](https://github.com/AVlyx/schur-weyl/blob/main/src/schur_weyl/young_orthonormal.py): Young's orthogonal form: explicit irrep matrices indexed by standard tableaux, and the Jucys-Murphy elements
-- [schur_transform](https://github.com/AVlyx/schur-weyl/blob/main/src/schur_weyl/schur_transform.py): The Schur transform: a real orthogonal `U` that block-diagonalizes both the `S_n` and the `GL_d` action on `(C^d)^(tensor n)`, also given as one isometry per standard tableau
+- [schur_transform](https://github.com/AVlyx/schur-weyl/blob/main/src/schur_weyl/schur_transform.py): The Schur transform: a real orthogonal `U` that block-diagonalizes both the `S_n` and the `GL_d` action on `(C^d)^(tensor n)`, also given as one isometry per standard tableau; `apply_schur_transform` applies `U` to a tensor without building it
 
 Every function carries a docstring with worked examples.
 

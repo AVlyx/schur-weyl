@@ -54,6 +54,49 @@ def axial_distance(T, k):
 
 
 @lru_cache(maxsize=None)
+def _generator_columns(lam, k):
+    """rho^lam(s_k) in sparse form: (diag, partner, off), read-only arrays of length f^lam.
+
+    Column b of the matrix is diag[b] e_b + off[b] e_partner[b].  A tableau with no mixing
+    partner has partner[b] = b and off[b] = 0.
+    """
+    basis = syt_basis(lam)
+    index = {T: a for a, T in enumerate(basis)}
+    f = len(basis)
+    diag = np.empty(f)
+    partner = np.arange(f)
+    off = np.zeros(f)
+    for b, T in enumerate(basis):
+        delta = axial_distance(T, k)
+        r = 1.0 / delta
+        diag[b] = r
+        if abs(delta) == 1:
+            # same row (+1) or same column (-1): no mixing partner
+            assert _swap_entries(T, k) not in index
+            continue
+        partner[b] = index[_swap_entries(T, k)]
+        off[b] = np.sqrt(1.0 - r * r)
+    for array in (diag, partner, off):
+        array.flags.writeable = False
+    return diag, partner, off
+
+
+@lru_cache(maxsize=None)
+def _generator_pairs(lam, k):
+    """rho^lam(s_k) as 2x2 rotations: (lo, hi, r, s, flipped).
+
+    For each mixing pair lo[p] < hi[p], rows/columns (lo, hi) carry [[r, s], [s, -r]]
+    (the partner tableau has the opposite axial distance).  The tableaux without a partner
+    have eigenvalue +1 or -1; `flipped` lists those with -1.
+    """
+    diag, partner, off = _generator_columns(lam, k)
+    b = np.arange(len(partner))
+    lo = np.flatnonzero(partner > b)
+    flipped = np.flatnonzero((partner == b) & (diag < 0))
+    return lo, partner[lo], diag[lo, None], off[lo, None], flipped
+
+
+@lru_cache(maxsize=None)
 def young_orthogonal_generator(lam, k):
     """The matrix of rho^lam(s_k), where s_k swaps the entries k and k+1.
 
@@ -67,21 +110,9 @@ def young_orthogonal_generator(lam, k):
     not standard and the off-diagonal term vanishes on its own.
     """
     lam = tuple(x for x in lam if x > 0)
-    basis = syt_basis(lam)
-    index = {T: a for a, T in enumerate(basis)}
-    f = len(basis)
-    M = np.zeros((f, f))
-
-    for b, T in enumerate(basis):
-        delta = axial_distance(T, k)
-        r = 1.0 / delta
-        M[b, b] = r
-        if abs(delta) == 1:
-            # same row (+1) or same column (-1): no mixing partner
-            assert _swap_entries(T, k) not in index
-            continue
-        a = index[_swap_entries(T, k)]
-        M[a, b] = np.sqrt(1.0 - r * r)
+    diag, partner, off = _generator_columns(lam, k)
+    M = np.diag(diag)
+    M[partner, np.arange(len(diag))] += off
     return M
 
 
@@ -104,14 +135,25 @@ def _adjacent_factorization(sigma):
 def young_orthogonal(lam: tuple[int, ...], sigma: tuple[int, ...]):
     """rho^lam(sigma) for a 0-indexed one-line permutation tuple sigma.
 
-    Factors sigma into adjacent transpositions and multiplies the generators.
+    Factors sigma into adjacent transpositions and multiplies the generators,
+    using their sparsity: each product costs O(f^2) instead of O(f^3).
     """
     lam = tuple(x for x in lam if x > 0)
     f = dim_specht(lam)
-    M = np.eye(f)
+    # Build the transpose N = M^T, so that M <- M @ rho(s) is a row update of N:
+    # rho(s) is a 2x2 rotation on each mixing pair of tableaux and +-1 elsewhere,
+    # and rows of N are contiguous.  Each step costs O(f^2) instead of a dense O(f^3) product.
+    N = np.eye(f)
     for i in _adjacent_factorization(sigma):
-        M = M @ young_orthogonal_generator(lam, i + 1)  # 0-indexed i -> entry i+1
-    return M
+        lo, hi, r, s, flipped = _generator_pairs(lam, i + 1)  # 0-indexed i -> entry i+1
+        x, y = N[lo], N[hi]
+        new_x = r * x
+        new_x += s * y
+        y *= -r
+        y += s * x
+        N[lo], N[hi] = new_x, y
+        N[flipped] *= -1.0
+    return np.ascontiguousarray(N.T)
 
 
 # --------------------------------------------------------- Jucys-Murphy
