@@ -64,6 +64,8 @@ BENCHMARKS = {
     "apply_isotypic_proj d=3 n=7": lambda: apply_isotypic_proj(_tensor(3, 7), (4, 2, 1)),
     "apply_isotypic_proj d=2 n=9": lambda: apply_isotypic_proj(_tensor(2, 9), (5, 3, 1)),
     "apply_isotypic_proj d=2 n=12": lambda: apply_isotypic_proj(_tensor(2, 12), (7, 5)),
+    "apply_isotypic_proj d=3 n=12": lambda: apply_isotypic_proj(_tensor(3, 12), (6, 4, 2)),
+    "apply_isotypic_proj d=2 n=20": lambda: apply_isotypic_proj(_tensor(2, 20), (12, 8)),
     "schur_transform(3,8)": lambda: schur_transform(3, 8),
     "schur_transform_matrix(3,8) @ psi": lambda: schur_transform_matrix(3, 8) @ _tensor(3, 8).reshape(-1),
     "apply_schur_transform d=3 n=8": lambda: apply_schur_transform(_tensor(3, 8)),

@@ -30,6 +30,8 @@ nanobind_add_module(_core STABLE_ABI NOMINSIZE
   src/cpp/core.cpp
   src/cpp/combinatorics.cpp
   src/cpp/partitions.cpp
-  src/cpp/tableaux.cpp)
+  src/cpp/tableaux.cpp
+  src/cpp/tensor.cpp
+  src/cpp/young.cpp)
 
 install(TARGETS _core LIBRARY DESTINATION schur_weyl)

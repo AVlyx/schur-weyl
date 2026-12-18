@@ -9,9 +9,15 @@ have a compiled kernel check `core is not None` and dispatch to it:
 - tableaux.standard_young_tableaux, semi_standard_young_tableau(_by_content), kostka_matrix,
   inverse_kostka_matrix
 - character.character_table and kronecker._character_row, for n <= core.MAX_CHARACTER_N
+- young_orthonormal: the generator data of Young's orthogonal form, and young_orthogonal
+- isotypic: the Jucys-Murphy construction of P_lam (float64 and complex128 tensors)
+- schur_transform: the Jucys-Murphy projection of each weight space, schur_transform and
+  apply_schur_transform (float64 and complex128 tensors)
 
-The kernels yield the same values in the same order as the Python code, which stays in place as
-the private _..._python functions; tests/test_core.py checks the two against each other.
+The combinatorial kernels yield the same values in the same order as the Python code, which
+stays in place as the private _..._python functions; the tensor kernels agree with the numpy
+code to rounding. tests/test_core.py and tests/test_core_tensor.py check the two against each
+other.
 """
 
 from __future__ import annotations
