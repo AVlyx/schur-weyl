@@ -27,7 +27,12 @@ from functools import lru_cache
 from typing import Generator
 
 import numpy as np
+
+from . import _backend
 from .young_diagrams import partitions, removable_corners
+
+# kostka_matrix(n) has p(n)^2 entries: far past memory long before the compiled kernel's limits.
+_CORE_MAX_KOSTKA_N = 80
 
 
 def standard_young_tableaux(lam: tuple[int, ...]) -> Generator[tuple[tuple[int, ...], ...], None, None]:
@@ -47,6 +52,16 @@ def standard_young_tableaux(lam: tuple[int, ...]) -> Generator[tuple[tuple[int, 
         >>> len(list(standard_young_tableaux((3, 2, 1))))
         16
     """
+    core = _backend.core
+    parts = _backend.core_partition(lam) if core is not None else None
+    if core is not None and parts is not None:
+        yield from core.standard_young_tableaux(parts)
+        return
+    yield from _standard_young_tableaux_python(lam)
+
+
+def _standard_young_tableaux_python(lam: tuple[int, ...]) -> Generator[tuple[tuple[int, ...], ...], None, None]:
+    """The pure-Python reference for standard_young_tableaux."""
     if not lam:
         yield ()
         return
@@ -87,6 +102,16 @@ def semi_standard_young_tableau(lam: tuple[int, ...], d: int) -> Generator[tuple
         >>> list(semi_standard_young_tableau((2, 1), 3))
         [((1, 1), (2,)), ((1, 2), (2,)), ((1, 3), (2,)), ((1, 1), (3,)), ((1, 2), (3,)), ((1, 3), (3,)), ((2, 2), (3,)), ((2, 3), (3,))]
     """
+    core = _backend.core
+    parts = _backend.core_partition(lam) if core is not None else None
+    if core is not None and parts is not None and type(d) is int and abs(d) < 2**31:
+        yield from core.semi_standard_young_tableaux(parts, d)
+        return
+    yield from _semi_standard_young_tableau_python(lam, d)
+
+
+def _semi_standard_young_tableau_python(lam: tuple[int, ...], d: int) -> Generator[tuple[tuple[int, ...], ...], None, None]:
+    """The pure-Python reference for semi_standard_young_tableau."""
     if not lam:
         yield ()
         return
@@ -128,6 +153,16 @@ def semi_standard_young_tableau_by_content(lam: tuple[int, ...], content: tuple[
         >>> list(semi_standard_young_tableau_by_content((), ()))
         [()]
     """
+    core = _backend.core
+    parts = _backend.core_partition(lam) if core is not None else None
+    if core is not None and parts is not None and all(type(c) is int and abs(c) < 2**62 for c in content):
+        yield from core.semi_standard_young_tableaux_by_content(parts, list(content))
+        return
+    yield from _semi_standard_young_tableau_by_content_python(lam, content)
+
+
+def _semi_standard_young_tableau_by_content_python(lam: tuple[int, ...], content: tuple[int, ...]) -> Generator[tuple[tuple[int, ...], ...], None, None]:
+    """The pure-Python reference for semi_standard_young_tableau_by_content."""
     if not sum(lam) == sum(content):
         return
     if not lam:
@@ -218,7 +253,8 @@ def kostka_matrix(n: int) -> tuple[tuple[tuple[int, ...], ...], tuple[tuple[int,
 
     Pieri rule: h_mu = sum_lam K_{lam, mu} s_lam, so a column is built by adding horizontal
     strips of sizes mu[0], mu[1], ... to the empty shape. partitions(n) keeps partitions with a
-    common prefix together, so the columns of the current prefixes are kept on a stack.
+    common prefix together, so the columns of the current prefixes are kept on a stack. The
+    compiled kernel does the same in int64, and the Python code takes over if an entry overflows.
 
     Args:
         n (int): The size of the partitions
@@ -232,6 +268,22 @@ def kostka_matrix(n: int) -> tuple[tuple[tuple[int, ...], ...], tuple[tuple[int,
         (((3,), (2, 1), (1, 1, 1)), ((1, 1, 1), (0, 1, 2), (0, 0, 1)))
     """
     ps = tuple(partitions(n))
+    table = _core_kostka_matrix(n)
+    if table is not None:
+        return ps, tuple(map(tuple, table.tolist()))
+    return ps, _kostka_matrix_python(ps)
+
+
+def _core_kostka_matrix(n: int) -> np.ndarray | None:
+    """kostka_matrix(n) as an int64 array from the compiled kernel, or None to use Python."""
+    core = _backend.core
+    if core is None or type(n) is not int or not 0 <= n <= _CORE_MAX_KOSTKA_N:
+        return None
+    return core.kostka_matrix(n)
+
+
+def _kostka_matrix_python(ps: tuple[tuple[int, ...], ...]) -> tuple[tuple[int, ...], ...]:
+    """The pure-Python reference for the table of kostka_matrix, given ps = partitions(n)."""
     index = {lam: a for a, lam in enumerate(ps)}
     table = [[0] * len(ps) for _ in ps]
     strips: dict[tuple[tuple[int, ...], int], list[tuple[int, ...]]] = {}
@@ -253,7 +305,7 @@ def kostka_matrix(n: int) -> tuple[tuple[tuple[int, ...], ...], tuple[tuple[int,
         for lam, count in stack[-1].items():
             table[index[lam]][b] = count
         prev = mu
-    return ps, tuple(tuple(row) for row in table)
+    return tuple(tuple(row) for row in table)
 
 
 @lru_cache(maxsize=None)
@@ -261,8 +313,9 @@ def inverse_kostka_matrix(n: int) -> tuple[tuple[tuple[int, ...], ...], tuple[tu
     """The inverse of kostka_matrix(n), which changes the Schur basis into the monomial basis:
     `m_mu = sum_nu table[mu][nu] s_nu`.
 
-    kostka_matrix(n) is upper unitriangular, so the inverse is solved column by column with numpy,
-    in int64 when that cannot overflow and with python ints otherwise.
+    kostka_matrix(n) is upper unitriangular, so the inverse is solved column by column: by the
+    compiled kernel when it is available, in int64 with numpy otherwise, and with python ints
+    whenever int64 could overflow.
 
     Args:
         n (int): The size of the partitions
@@ -275,6 +328,12 @@ def inverse_kostka_matrix(n: int) -> tuple[tuple[tuple[int, ...], ...], tuple[tu
         >>> inverse_kostka_matrix(3)
         (((3,), (2, 1), (1, 1, 1)), ((1, -1, 1), (0, 1, -2), (0, 0, 1)))
     """
+    core = _backend.core
+    kostka_array = _core_kostka_matrix(n)
+    if core is not None and kostka_array is not None:
+        inverse_array = core.unitriangular_inverse(kostka_array)
+        if inverse_array is not None:
+            return tuple(partitions(n)), tuple(map(tuple, inverse_array.tolist()))
     ps, table = kostka_matrix(n)
     inverse = _unitriangular_inverse(table, np.int64)
     if inverse is None:

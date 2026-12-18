@@ -72,9 +72,10 @@ from functools import lru_cache
 
 import numpy as np
 
+from . import _backend
 from .tableaux import semi_standard_young_tableau
 from .young_diagrams import addable_corners, partitions
-from .young_orthonormal import _swap_entries, axial_distance, syt_basis
+from .young_orthonormal import _young_generator_data, syt_basis
 
 
 def _row_reading_tableau(lam: tuple[int, ...]) -> tuple[tuple[int, ...], ...]:
@@ -134,27 +135,63 @@ def _adjacent_moves(d: int, n: int, content: tuple[int, ...]) -> dict[int, np.nd
     return moves
 
 
-def _jucys_murphy_projection(vectors: np.ndarray, T0, d: int, words: np.ndarray) -> np.ndarray:
-    """Project the columns of `vectors` onto the joint Jucys-Murphy eigenspace of T0.
+@lru_cache(maxsize=None)
+def _projection_steps(T0) -> tuple[tuple[int, int, int], ...]:
+    """The steps (k, target, c) projecting onto the joint Jucys-Murphy eigenspace of T0.
 
-    The rows of `vectors` are the sorted `words` of one weight space, which every X_k preserves.
+    X_k acts on the T0 eigenspace of X_1..X_{k-1} with one eigenvalue per addable corner of the
+    shape of T0 restricted to 1..k-1; v <- (X_k v - c v) / (target - c) kills the eigenvalue c
+    of each corner but the one holding k, whose content is target.
     """
     n = sum(len(row) for row in T0)
     pos = {v: (i, j) for i, row in enumerate(T0) for j, v in enumerate(row)}
     shape: list[int] = []  # the shape of T0 restricted to the entries 1..k-1
+    steps = []
     for k in range(1, n + 1):
         i, j = pos[k]
         target = j - i
-        moves = [np.searchsorted(words, _swap_positions(d, n, words, a, k - 1)) for a in range(k - 1)]
         for ci, cj in addable_corners(tuple(shape)):
-            c = cj - ci
-            if c == target:
-                continue
-            xv = sum((vectors[m] for m in moves), np.zeros_like(vectors))
-            vectors = (xv - c * vectors) / (target - c)
+            if cj - ci != target:
+                steps.append((k, target, cj - ci))
         if i == len(shape):
             shape.append(0)
         shape[i] += 1
+    return tuple(steps)
+
+
+@lru_cache(maxsize=None)
+def _adjacent_move_array(d: int, n: int, content: tuple[int, ...]) -> np.ndarray:
+    """`_adjacent_moves(d, n, content)` stacked: row k - 1 is the map of s_k, shape (n - 1, words)."""
+    words = _weight_spaces(d, n)[1][content]
+    moves = _adjacent_moves(d, n, content)
+    stacked = np.empty((max(n - 1, 0), len(words)), dtype=np.int64)
+    for k in range(1, n):
+        stacked[k - 1] = moves[k]
+    stacked.flags.writeable = False
+    return stacked
+
+
+def _jucys_murphy_projection(vectors: np.ndarray, T0, d: int, content: tuple[int, ...]) -> np.ndarray:
+    """Project the columns of `vectors` onto the joint Jucys-Murphy eigenspace of T0.
+
+    The rows of `vectors` are the sorted words of the weight space of `content`, which every
+    X_k preserves.
+    """
+    n = sum(len(row) for row in T0)
+    steps = _projection_steps(T0)
+    core = _backend.core
+    if core is not None:
+        adjacent = _adjacent_move_array(d, n, content)
+        return core.jucys_murphy_projection(np.ascontiguousarray(vectors, dtype=np.float64), adjacent, n, steps)
+    words = _weight_spaces(d, n)[1][content]
+    moves_k = None
+    moves: list[np.ndarray] = []  # set on the first step, as moves_k starts as None
+    for k, target, c in steps:
+        if k != moves_k:
+            moves = [np.searchsorted(words, _swap_positions(d, n, words, a, k - 1)) for a in range(k - 1)]
+            moves_k = k
+        xv = sum((vectors[m] for m in moves), np.zeros_like(vectors))
+        vectors = (xv - c * vectors) / (target - c)
     return vectors
 
 
@@ -166,8 +203,8 @@ def _packed_layout(lam: tuple[int, ...], d: int):
     T0 column does (see the module doc), and the steps to the other tableaux permute positions,
     which keeps the weight.  So V_{lam,T} is stored packed: entry e is row rows[e], column
     cols[e], the entries sorted by column, and by row inside a column; starts[s] is the first
-    entry of column s.  moves[k] is the entry permutation of P(s_k): (P(s_k) V)[packed] =
-    V[packed][moves[k]].  v0 is V_{lam,T0} packed: per weight, the SSYT words projected onto
+    entry of column s.  moves[k - 1] is the entry permutation of P(s_k): (P(s_k) V)[packed] =
+    V[packed][moves[k - 1]].  v0 is V_{lam,T0} packed: per weight, the SSYT words projected onto
     the T0 Jucys-Murphy eigenspace and orthonormalised (Gram-Schmidt, as a sign-fixed QR).
     All arrays are read-only.
     """
@@ -192,7 +229,7 @@ def _packed_layout(lam: tuple[int, ...], d: int):
         words = spaces[content]
         vectors = np.zeros((len(words), len(entries)))
         vectors[np.searchsorted(words, [w for _, w in entries]), np.arange(len(entries))] = 1.0
-        q, r = np.linalg.qr(_jucys_murphy_projection(vectors, T0, d, words))
+        q, r = np.linalg.qr(_jucys_murphy_projection(vectors, T0, d, content))
         diag = np.diag(r)
         if np.abs(diag).min(initial=np.inf) < 1e-9:
             raise RuntimeError(f"projected SSYT words are not independent for lam={lam}, d={d}")
@@ -203,70 +240,75 @@ def _packed_layout(lam: tuple[int, ...], d: int):
 
     lengths = [len(spaces[c]) for c in column_content]
     starts = np.concatenate([[0], np.cumsum(lengths)[:-1]]).astype(np.int64)
-    rows = np.concatenate([spaces[c] for c in column_content])
-    cols = np.repeat(np.arange(len(ssyts)), lengths)
+    rows = np.concatenate([spaces[c] for c in column_content]).astype(np.int64, copy=False)
+    cols = np.repeat(np.arange(len(ssyts), dtype=np.int64), lengths)
     v0 = np.concatenate(column_values)
-    moves = {}
+    moves = np.empty((max(n - 1, 0), len(rows)), dtype=np.int64)
     for k in range(1, n):
-        local = np.concatenate([_adjacent_moves(d, n, c)[k] for c in column_content])
-        moves[k] = starts[cols] + local
-    for array in (rows, cols, starts, v0, *moves.values()):
+        moves[k - 1] = starts[cols] + np.concatenate([_adjacent_moves(d, n, c)[k] for c in column_content])
+    for array in (rows, cols, starts, v0, moves):
         array.flags.writeable = False
     return rows, cols, starts, moves, v0
 
 
 @lru_cache(maxsize=None)
-def _tableau_tree(lam: tuple[int, ...]) -> dict:
-    """The breadth-first tree of standard tableaux of shape lam, rooted at the row-reading tableau.
+def _tableau_walk(lam: tuple[int, ...]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """A depth-first walk through a tree of the standard tableaux of shape lam.
 
-    Returns {S: (T, k, r)} in breadth-first order, the root excluded: S = s_k T, reached from its
-    parent T by the adjacent transposition s_k, with r = 1 / axial_distance(T, k).  Then
-        V_S = (P(s_k) V_T - r V_T) / sqrt(1 - r^2).
+    The tree is breadth-first from the row-reading tableau T0: each tableau S = s_k T is reached
+    from the first tableau T that leads to it, trying k = 1, ..., n-1 in order.  The walk lists
+    the nodes depth first, as read-only arrays (index, depth, k, r): node i is
+    syt_basis(lam)[index[i]] at depth depth[i], the root first.  Its parent is the last node
+    before it at depth depth[i] - 1, and k[i], r[i] = 1 / axial_distance(parent, k) give
+        V_node = (P(s_k) V_parent - r V_parent) / sqrt(1 - r^2).
     """
     n = sum(lam)
-    T0 = _row_reading_tableau(lam)
-    tree: dict = {}
-    seen = {T0}
-    queue = deque([T0])
+    axial, partner = _young_generator_data(lam)
+    root = syt_basis(lam).index(_row_reading_tableau(lam))
+    children: dict[int, list[tuple[int, int, float]]] = {}
+    seen = {root}
+    queue = deque([root])
     while queue:
         T = queue.popleft()
         for k in range(1, n):
-            delta = axial_distance(T, k)
-            if abs(delta) == 1:
+            S = int(partner[k - 1, T])
+            if S in seen:  # includes S == T: k and k+1 share a row or column of T
                 continue
-            S = _swap_entries(T, k)
-            if S in seen:
-                continue
-            tree[S] = (T, k, 1.0 / delta)
+            children.setdefault(T, []).append((S, k, 1.0 / int(axial[k - 1, T])))
             seen.add(S)
             queue.append(S)
-    return tree
 
-
-@lru_cache(maxsize=None)
-def _tableau_children(lam: tuple[int, ...]) -> dict:
-    """{T: [(S, k, r), ...]}: the children of each tableau in `_tableau_tree`."""
-    children: dict = {}
-    for S, (T, k, r) in _tableau_tree(lam).items():
-        children.setdefault(T, []).append((S, k, r))
-    return children
+    walk: list[tuple[int, int, int, float]] = []
+    stack = [(root, 0, 0, 0.0)]
+    while stack:
+        node = stack.pop()
+        walk.append(node)
+        for S, k, r in children.get(node[0], ()):
+            stack.append((S, node[1] + 1, k, r))
+    index, depth, ks = (np.array([node[i] for node in walk], dtype=np.int64) for i in range(3))
+    rs = np.array([node[3] for node in walk], dtype=np.float64)
+    for array in (index, depth, ks, rs):
+        array.flags.writeable = False
+    return index, depth, ks, rs
 
 
 def _packed_isometries(lam: tuple[int, ...], d: int):
     """Yield (a, V_{lam,T_a} packed as in `_packed_layout`) for every standard tableau T_a.
 
-    Depth-first through `_tableau_tree`, so only the tableaux along the current path, and their
-    pending siblings, are held in memory.  Each step is V_S = (P(s_k) V_T - r V_T) / sqrt(1 - r^2).
+    Along `_tableau_walk`, so only the tableaux on the current path are held in memory.  Each
+    step is V_S = (P(s_k) V_T - r V_T) / sqrt(1 - r^2).
     """
     _, _, _, moves, v0 = _packed_layout(lam, d)
-    index = {T: a for a, T in enumerate(syt_basis(lam))}
-    children = _tableau_children(lam)
-    stack = [(_row_reading_tableau(lam), v0)]
-    while stack:
-        T, v = stack.pop()
-        yield index[T], v
-        for S, k, r in children.get(T, ()):
-            stack.append((S, (v[moves[k]] - r * v) / np.sqrt(1.0 - r * r)))
+    path: list[np.ndarray] = []
+    for a, depth, k, r in zip(*(column.tolist() for column in _tableau_walk(lam))):
+        if depth == 0:
+            v = v0
+        else:
+            parent = path[depth - 1]
+            v = (parent[moves[k - 1]] - r * parent) / np.sqrt(1.0 - r * r)
+        del path[depth:]
+        path.append(v)
+        yield a, v
 
 
 @lru_cache(maxsize=None)
@@ -291,12 +333,17 @@ def schur_transform(d: int, n: int) -> dict[tuple[int, ...], np.ndarray]:
         >>> np.round(V[(1, 1)][0, :, 0] * np.sqrt(2), 12) + 0.0   # the singlet
         array([ 0.,  1., -1.,  0.])
     """
+    core = _backend.core
     out: dict[tuple[int, ...], np.ndarray] = {}
     for lam in partitions(n, max_height=d):
-        rows, cols, starts, _, _ = _packed_layout(lam, d)
-        blocks = np.zeros((len(syt_basis(lam)), d**n, len(starts)))
-        for a, v in _packed_isometries(lam, d):
-            blocks[a][rows, cols] = v
+        rows, cols, starts, moves, v0 = _packed_layout(lam, d)
+        f = len(syt_basis(lam))
+        if core is not None:
+            blocks = core.schur_dense(v0, moves, *_tableau_walk(lam), rows, cols, f, d**n, len(starts))
+        else:
+            blocks = np.zeros((f, d**n, len(starts)))
+            for a, v in _packed_isometries(lam, d):
+                blocks[a][rows, cols] = v
         blocks.flags.writeable = False
         out[lam] = blocks
     return out
@@ -371,11 +418,17 @@ def apply_schur_transform(tensor: np.ndarray, axes: tuple[int, ...] | None = Non
     dtype = np.result_type(tensor.dtype, np.float64)
     psi = np.moveaxis(tensor, axes, range(n)).reshape(d**n, -1).astype(dtype, copy=False)
 
+    core = _backend.core if dtype in (np.dtype(np.float64), np.dtype(np.complex128)) else None
     out: dict[tuple[int, ...], np.ndarray] = {}
     for lam in partitions(n, max_height=d):
-        rows, _, starts, _, _ = _packed_layout(lam, d)
+        rows, _, starts, moves, v0 = _packed_layout(lam, d)
         packed_psi = psi[rows]
-        block = np.empty((len(starts), len(syt_basis(lam)), psi.shape[1]), dtype=dtype)
+        f = len(syt_basis(lam))
+        if core is not None:
+            block = core.schur_apply(v0, moves, *_tableau_walk(lam), starts, f, packed_psi)
+            out[lam] = block.reshape(block.shape[:2] + batch_shape)
+            continue
+        block = np.empty((len(starts), f, psi.shape[1]), dtype=dtype)
         for a, v in _packed_isometries(lam, d):
             # column s of V_T dotted with psi: a sum over the entries of column s
             block[:, a] = np.add.reduceat(v[:, None] * packed_psi, starts, axis=0)

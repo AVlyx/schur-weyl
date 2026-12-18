@@ -13,8 +13,10 @@ Conventions (consistent with the rest of the project):
 from functools import lru_cache
 
 import numpy as np
-from .tableaux import standard_young_tableaux
+
+from . import _backend
 from .dimensions import dim_specht
+from .tableaux import standard_young_tableaux
 
 # ------------------------------------------------------------------ tableaux
 
@@ -54,31 +56,63 @@ def axial_distance(T, k):
 
 
 @lru_cache(maxsize=None)
+def _young_generator_data(lam):
+    """(axial, partner): read-only int64 arrays of shape (n - 1, f) describing every rho^lam(s_k).
+
+    For the tableau T_b = syt_basis(lam)[b], axial[k - 1, b] = axial_distance(T_b, k) and
+    partner[k - 1, b] is the index of s_k T_b, or b itself when s_k T_b is not standard (when the
+    axial distance is +1 or -1: k and k+1 share a row or a column).
+    """
+    core = _backend.core
+    parts = _backend.core_partition(lam) if core is not None else None
+    if core is not None and parts is not None:
+        axial, partner = core.young_generators(parts)
+    else:
+        basis = syt_basis(lam)
+        index = {T: a for a, T in enumerate(basis)}
+        n = sum(lam)
+        axial = np.empty((max(n - 1, 0), len(basis)), dtype=np.int64)
+        partner = np.empty_like(axial)
+        for b, T in enumerate(basis):
+            for k in range(1, n):
+                delta = axial_distance(T, k)
+                axial[k - 1, b] = delta
+                partner[k - 1, b] = b if abs(delta) == 1 else index[_swap_entries(T, k)]
+    for array in (axial, partner):
+        array.flags.writeable = False
+    return axial, partner
+
+
+@lru_cache(maxsize=None)
 def _generator_columns(lam, k):
     """rho^lam(s_k) in sparse form: (diag, partner, off), read-only arrays of length f^lam.
 
     Column b of the matrix is diag[b] e_b + off[b] e_partner[b].  A tableau with no mixing
     partner has partner[b] = b and off[b] = 0.
     """
-    basis = syt_basis(lam)
-    index = {T: a for a, T in enumerate(basis)}
-    f = len(basis)
-    diag = np.empty(f)
-    partner = np.arange(f)
-    off = np.zeros(f)
-    for b, T in enumerate(basis):
-        delta = axial_distance(T, k)
-        r = 1.0 / delta
-        diag[b] = r
-        if abs(delta) == 1:
-            # same row (+1) or same column (-1): no mixing partner
-            assert _swap_entries(T, k) not in index
-            continue
-        partner[b] = index[_swap_entries(T, k)]
-        off[b] = np.sqrt(1.0 - r * r)
-    for array in (diag, partner, off):
+    axial, partners = _young_generator_data(lam)
+    if not 1 <= k <= len(axial):
+        raise ValueError(f"s_k needs 1 <= k < n = {sum(lam)}, got k = {k}")
+    partner = partners[k - 1]
+    diag = 1.0 / axial[k - 1]
+    off = np.where(partner != np.arange(len(partner)), np.sqrt(1.0 - diag * diag), 0.0)
+    for array in (diag, off):
         array.flags.writeable = False
     return diag, partner, off
+
+
+@lru_cache(maxsize=None)
+def _generator_stack(lam):
+    """(diag, off, partner) of every generator, stacked: row k - 1 describes rho^lam(s_k)."""
+    axial, partners = _young_generator_data(lam)
+    f = axial.shape[1]
+    diag = np.empty((len(axial), f))
+    off = np.empty((len(axial), f))
+    for k in range(1, len(axial) + 1):
+        diag[k - 1], _, off[k - 1] = _generator_columns(lam, k)
+    for array in (diag, off):
+        array.flags.writeable = False
+    return diag, off, partners
 
 
 @lru_cache(maxsize=None)
@@ -136,15 +170,21 @@ def young_orthogonal(lam: tuple[int, ...], sigma: tuple[int, ...]):
     """rho^lam(sigma) for a 0-indexed one-line permutation tuple sigma.
 
     Factors sigma into adjacent transpositions and multiplies the generators,
-    using their sparsity: each product costs O(f^2) instead of O(f^3).
+    using their sparsity: each product costs O(f^2) instead of O(f^3).  The compiled kernel
+    pushes blocks of rows through all the generators while they are in cache.
     """
     lam = tuple(x for x in lam if x > 0)
+    steps = _adjacent_factorization(sigma)
+    core = _backend.core
+    if core is not None:
+        diag, off, partner = _generator_stack(lam)
+        return core.orthogonal_product(diag, off, partner, steps)
     f = dim_specht(lam)
     # Build the transpose N = M^T, so that M <- M @ rho(s) is a row update of N:
     # rho(s) is a 2x2 rotation on each mixing pair of tableaux and +-1 elsewhere,
     # and rows of N are contiguous.  Each step costs O(f^2) instead of a dense O(f^3) product.
     N = np.eye(f)
-    for i in _adjacent_factorization(sigma):
+    for i in steps:
         lo, hi, r, s, flipped = _generator_pairs(lam, i + 1)  # 0-indexed i -> entry i+1
         x, y = N[lo], N[hi]
         new_x = r * x

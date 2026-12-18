@@ -15,15 +15,28 @@ This package implements the combinatorics and linear algebra needed to work with
 
 ## Installation
 
-Requires Python ≥ 3.9.
+Requires Python ≥ 3.10.
 
 ```bash
 pip install schur-weyl
 ```
 
-The package itself only depends on `numpy`. For local development (cloning the repo, running the test suite), install it editable with the `dev` extra instead, which pulls in `pytest` and `ruff`:
+The package itself only depends on `numpy`. The wheels include a compiled C++ extension for the expensive routines; where no wheel fits your platform, pip builds it from source, which needs a C++17 compiler. Every routine also has a pure-Python implementation, which gives the same results and is used whenever the extension is missing. `schur_weyl.backend()` says which one is in use, and setting the environment variable `SCHUR_WEYL_PURE_PYTHON=1` before importing forces the pure-Python one.
+
+The extension currently covers partition and tableau enumeration, character tables and the character rows behind Kronecker coefficients (both up to $n = 35$), Kostka matrices with their inverses, Young's orthogonal form, and the tensor work in `apply_isotypic_proj`, `schur_transform` and `apply_schur_transform` (for float64 and complex128 tensors; other dtypes use numpy). The combinatorics run 10–200× faster than in pure Python (`kostka_matrix(25)`: 0.19 s instead of 5.4 s), `young_orthogonal` about 16×, `apply_schur_transform` 3–4× and `apply_isotypic_proj` about 2× on large tensors, where memory bandwidth is the limit.
+
+The tensor routines and `young_orthogonal` also use several threads on large inputs: by default as many as the machine has, at most 8. `schur_weyl.set_num_threads(n)` changes that (and `get_num_threads()` reads it), as does the environment variable `SCHUR_WEYL_NUM_THREADS` set before importing. The work is split so that every number is computed in the same order whatever the thread count, so the results are identical, not just close. On 8 threads `young_orthogonal` gets another 3× and `apply_schur_transform` 2–3× on large tensors; `apply_isotypic_proj` gains about 1.5×, being limited by memory bandwidth.
+
+For local development (cloning the repo, running the test suite), install it editable with the `dev` extra instead, which pulls in `pytest` and `ruff` and compiles the extension:
 
 ```bash
+pip install -e ".[dev]"
+```
+
+Rerun it after changing the C++ code in [`src/cpp/`](src/cpp). If you change the bindings in `core.cpp`, also regenerate the type stub that editors and type checkers read, `src/schur_weyl/_core.pyi` (a test checks that it lists every name): `python -m nanobind.stubgen -q --exclude-values -m schur_weyl._core -o src/schur_weyl/_core.pyi`. On Windows the extension must be built with MSVC (Visual Studio with the C++ workload). If CMake picks another compiler, such as the MinGW one that ships with Strawberry Perl, the build stops and asks you to choose a Visual Studio generator:
+
+```powershell
+$env:CMAKE_GENERATOR = "Visual Studio 17 2022"
 pip install -e ".[dev]"
 ```
 
@@ -93,7 +106,7 @@ pytest                                     # the test suite
 pytest --doctest-modules src/schur_weyl    # the examples in the docstrings
 ```
 
-Tests live in [`tests/`](tests) and mirror the module layout; most assert closed-form identities (e.g. $\sum_\lambda (f^\lambda)^2 = n!$, character-table orthogonality, $P_\lambda^2 = P_\lambda$, the Jucys–Murphy elements acting diagonally with the contents as eigenvalues) rather than fixed expected outputs. CI runs both on Python 3.9–3.13.
+Tests live in [`tests/`](tests) and mirror the module layout; most assert closed-form identities (e.g. $\sum_\lambda (f^\lambda)^2 = n!$, character-table orthogonality, $P_\lambda^2 = P_\lambda$, the Jucys–Murphy elements acting diagonally with the contents as eigenvalues) rather than fixed expected outputs. CI runs them on every push, on Python 3.10–3.14 (and on Windows and macOS): against the compiled extension, again on one thread, and with `SCHUR_WEYL_PURE_PYTHON=1`. It also installs the package from its sdist, and runs the tests against a build with AddressSanitizer and UBSan.
 
 ## Documentation
 

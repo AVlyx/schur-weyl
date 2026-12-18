@@ -135,13 +135,17 @@ def test_inverse_kostka_matrix_is_inverse(n):
 @pytest.mark.parametrize("n", range(1, 11))
 def test_unitriangular_inverse_python_ints_match_int64(n):
     _, table = kostka_matrix(n)
-    assert _unitriangular_inverse(table, object).tolist() == _unitriangular_inverse(table, np.int64).tolist()
+    exact, fixed = _unitriangular_inverse(table, object), _unitriangular_inverse(table, np.int64)
+    assert exact is not None and fixed is not None
+    assert exact.tolist() == fixed.tolist()
 
 
 def test_unitriangular_inverse_detects_int64_overflow():
     big = 2**40
     table = ((1, big, 0), (0, 1, big), (0, 0, 1))  # inverse has the entry big**2 = 2**80
     assert _unitriangular_inverse(table, np.int64) is None
-    assert _unitriangular_inverse(table, object).tolist() == [[1, -big, big**2], [0, 1, -big], [0, 0, 1]]
+    exact = _unitriangular_inverse(table, object)
+    assert exact is not None
+    assert exact.tolist() == [[1, -big, big**2], [0, 1, -big], [0, 0, 1]]
     too_big = ((1, 2**70), (0, 1))  # does not even fit in int64
     assert _unitriangular_inverse(too_big, np.int64) is None

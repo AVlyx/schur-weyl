@@ -49,6 +49,7 @@ from math import factorial, prod
 import numpy as np
 from numpy.polynomial import polynomial
 
+from . import _backend
 from .character import character
 from .dimensions import dim_specht
 from .symmetric_group import all_permutations_by_cycle_type, permutation_inverse
@@ -220,8 +221,11 @@ def _jucys_murphy_isotypic(tensor: np.ndarray, lam: tuple[int, ...]) -> np.ndarr
     k factors.  On that block X_{k+1} has one eigenvalue per addable corner of mu, and the
     eigenspace for the corner giving nu is P_nu P_mu t.  Summing over mu gives P_nu t.
     """
+    core = _backend.core
+    if core is not None and tensor.dtype in (np.dtype(np.float64), np.dtype(np.complex128)):
+        return _jucys_murphy_isotypic_core(core, np.ascontiguousarray(tensor), lam)
     levels, _ = _jucys_murphy_plan(lam)
-    current = {(): tensor}
+    current: dict[tuple[int, ...], np.ndarray] = {(): tensor}
     for k, level in enumerate(levels):
         following: dict[tuple[int, ...], np.ndarray] = {}
         for mu, num_corners, children in level:
@@ -237,6 +241,30 @@ def _jucys_murphy_isotypic(tensor: np.ndarray, lam: tuple[int, ...]) -> np.ndarr
                         part = a * power
                     else:
                         part += a * power
-                following[nu] = part
+                following[nu] = part if part is not None else np.zeros_like(tensor)
+        current = following
+    return current[lam]
+
+
+def _jucys_murphy_isotypic_core(core, tensor: np.ndarray, lam: tuple[int, ...]) -> np.ndarray:
+    """`_jucys_murphy_isotypic` with the compiled kernels, for a C-contiguous float64 or complex128
+    tensor: each X_{k+1} is one pass over the tensor, and each linear combination of its powers
+    is one pass with no temporaries."""
+    levels, _ = _jucys_murphy_plan(lam)
+    current: dict[tuple[int, ...], np.ndarray] = {(): tensor}
+    for k, level in enumerate(levels):
+        following: dict[tuple[int, ...], np.ndarray] = {}
+        for mu, num_corners, children in level:
+            powers = [current.pop(mu)]
+            for _ in range(num_corners - 1):
+                powers.append(core.jucys_murphy_apply(powers[-1], k))
+            for nu, coefficients in children:
+                used = [(a, power) for a, power in zip(coefficients, powers) if a != 0.0]
+                part = following.get(nu)
+                if part is None:
+                    part = np.zeros_like(tensor)
+                    following[nu] = part
+                if used:
+                    core.linear_combination([a for a, _ in used], [power for _, power in used], part)
         current = following
     return current[lam]
