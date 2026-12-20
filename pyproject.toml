@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "schur-weyl"
-version = "1.0.0"
+version = "1.1.0"
 description = "Tools from Schur-Weyl duality"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,7 +13,9 @@ authors = [{ name = "Anton Van Cleemput", email = "anton@vancleem.com" }]
 dependencies = ["numpy>=1.24"]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff"]
+# scipy.sparse output of schur_transform and symmetric_subspace_isometry
+sparse = ["scipy"]
+dev = ["pytest", "ruff", "scipy"]
 docs = ["zensical", "mkdocstrings-python"]
 
 [project.urls]

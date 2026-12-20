@@ -33,13 +33,13 @@ pip install -e ".[dev]"
 # Quick start
 
 Partitions are plain tuples, tableaux are tuples of tuples, and permutations are
-0-indexed one-line tuples. Nothing is a custom class, so everything composes
-with ordinary Python.
+0-indexed one-line tuples, so everything composes with ordinary Python. The one
+class, `SymmetricPolynomial`, holds a polynomial by its coefficients in the Schur
+basis.
 
 ```python
-from schur_weyl import partitions, dim_specht, dim_weyl, isotypic_proj
+from schur_weyl import partitions, dim_specht, dim_weyl, isotypic_proj, schur_weyl_measure
 from schur_weyl.character import character
-from schur_weyl.sw_measure import schur_weyl_measure
 
 [*partitions(4)]
 # [(4,), (3, 1), (2, 2), (2, 1, 1), (1, 1, 1, 1)]
@@ -53,6 +53,13 @@ schur_weyl_measure([0.7, 0.3], k=4)
 # {(4,): 0.4141, (3, 1): 0.4977, (2, 2): 0.0882, ...}
 
 P = isotypic_proj((2, 1), d=2)   # np.ndarray, P @ P == P
+
+from schur_weyl import SymmetricPolynomial, littlewood_richardson
+
+littlewood_richardson((1,), (1,))  # [(1, (2,)), (1, (1, 1))]: s_1 s_1 = s_2 + s_11
+S_L = SymmetricPolynomial.from_power_sums({(): 1, (2,): -1})   # 1 - tr(rho^2)
+S_L([0.5, 0.5])                    # 0.5
+O = S_L.observable(d=2)            # tr(O rho^(x2)) = 1 - tr(rho^2)
 ```
 
 Every function carries a docstring with worked examples, run as doctests. The
@@ -69,7 +76,21 @@ from ._backend import backend, get_num_threads, set_num_threads
 from .young_diagrams import partitions, partition_conjugate, hook_lenght, cells, majorizes, addable_corners, removable_corners, is_in_partition
 from .dimensions import dim_specht, dim_weyl
 from .tableaux import standard_young_tableaux, semi_standard_young_tableau_by_content, semi_standard_young_tableau, kostka, kostka_matrix, inverse_kostka_matrix, reverse_reading_word
-from .symmetric_functions import schur_polynomial, power_sum, monomial_symmetric, monomial_in_schur_basis
+from .symmetric_functions import (
+    schur_polynomial,
+    schur_polynomials,
+    power_sum,
+    monomial_symmetric,
+    monomial_in_schur_basis,
+    power_sum_in_schur_basis,
+    elementary_in_schur_basis,
+    complete_in_schur_basis,
+    littlewood_richardson,
+    littlewood_richardson_coefficient,
+)
+from .symmetric_polynomial import SymmetricPolynomial
+from .character import character_table
+from .sw_measure import schur_weyl_measure
 from .isotypic import isotypic_proj, apply_isotypic_proj
 from .kronecker import kronecker_coefficient
-from .schur_transform import schur_transform, schur_transform_matrix, apply_schur_transform
+from .schur_transform import schur_transform, schur_transform_matrix, apply_schur_transform, symmetric_subspace_isometry
