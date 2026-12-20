@@ -1,3 +1,5 @@
+import itertools
+import math
 from functools import reduce
 
 import numpy as np
@@ -5,12 +7,20 @@ import pytest
 
 from schur_weyl.dimensions import dim_specht, dim_weyl
 from schur_weyl.isotypic import _perm_index_map, isotypic_proj
-from schur_weyl.schur_transform import schur_transform, schur_transform_matrix
+from schur_weyl.schur_transform import (
+    schur_transform,
+    schur_transform_matrix,
+    symmetric_subspace_isometry,
+)
 from schur_weyl.symmetric_functions import schur_polynomial
 from schur_weyl.symmetric_group import permutation_compose
 from schur_weyl.tableaux import semi_standard_young_tableau
 from schur_weyl.young_diagrams import partitions
-from schur_weyl.young_orthonormal import jucys_murphy_contents, syt_basis, young_orthogonal
+from schur_weyl.young_orthonormal import (
+    jucys_murphy_contents,
+    syt_basis,
+    young_orthogonal,
+)
 
 CASES = [(1, 3), (2, 2), (2, 3), (2, 4), (2, 5), (3, 3), (3, 4), (4, 3), (4, 4), (2, 6), (3, 5)]
 
@@ -311,3 +321,53 @@ def test_apply_errors():
         apply_schur_transform(np.zeros((2, 2)), axes=(0, 0))
     with pytest.raises(ValueError):
         apply_schur_transform(np.zeros((2, 2)), axes=())
+
+
+# ---------------------------------------------------------------------- sparse output, symmetric subspace
+
+
+@pytest.mark.parametrize("d, n", [(2, 4), (3, 3), (2, 5), (3, 4)])
+def test_sparse_matches_dense(d, n):
+    pytest.importorskip("scipy")
+    dense = schur_transform(d, n)
+    sparse = schur_transform(d, n, sparse=True)
+    assert list(sparse) == list(dense)
+    for lam, blocks in sparse.items():
+        assert isinstance(blocks, tuple) and len(blocks) == dense[lam].shape[0]
+        for a, matrix in enumerate(blocks):
+            assert matrix.shape == dense[lam][a].shape
+            assert np.allclose(matrix.toarray(), dense[lam][a], atol=1e-12)
+            assert np.all(np.abs(matrix.data) >= 1e-12)
+            assert not matrix.data.flags.writeable
+            assert np.allclose((matrix.T @ matrix).toarray(), np.eye(matrix.shape[1]))
+
+
+@pytest.mark.parametrize("d, k", [(1, 3), (2, 0), (2, 1), (2, 4), (3, 3), (4, 2)])
+def test_symmetric_subspace_isometry(d, k):
+    V = symmetric_subspace_isometry(d, k)
+    assert V.shape == (d**k, math.comb(d + k - 1, k))
+    assert np.allclose(V.T @ V, np.eye(V.shape[1]))
+    if k:
+        assert np.allclose(V @ V.T, isotypic_proj((k,), d))
+        assert np.allclose(V, schur_transform(d, k)[(k,)][0], atol=1e-14)
+    # each column is the normalized sum over the rearrangements of one sorted word
+    tuples = list(itertools.combinations_with_replacement(range(d), k))
+    for s, word in enumerate(tuples):
+        orbit = set(itertools.permutations(word))
+        rows = [sum(letter * d ** (k - 1 - t) for t, letter in enumerate(w)) for w in orbit]
+        assert np.allclose(V[rows, s], 1 / np.sqrt(len(orbit)))
+        assert np.count_nonzero(V[:, s]) == len(orbit)
+
+
+def test_symmetric_subspace_isometry_sparse_and_errors(monkeypatch):
+    pytest.importorskip("scipy")
+    S = symmetric_subspace_isometry(3, 3, sparse=True)
+    assert S.nnz == 27 and np.array_equal(S.toarray(), symmetric_subspace_isometry(3, 3))
+    for bad in [(0, 2), (2, -1), (2.0, 2)]:
+        with pytest.raises(ValueError):
+            symmetric_subspace_isometry(*bad)
+    import sys
+
+    monkeypatch.setitem(sys.modules, "scipy.sparse", None)  # as if scipy were not installed
+    with pytest.raises(ImportError, match="scipy"):
+        symmetric_subspace_isometry(2, 2, sparse=True)

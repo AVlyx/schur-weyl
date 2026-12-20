@@ -17,10 +17,9 @@ Examples:
     {(4,): 0.4141, (3, 1): 0.4977, (2, 2): 0.0882, (2, 1, 1): 0.0, (1, 1, 1, 1): 0.0}
 """
 
-import numpy as np
-from .young_diagrams import partitions
 from .dimensions import dim_specht
-from .symmetric_functions import schur_polynomial
+from .symmetric_functions import schur_polynomials
+from .young_diagrams import partitions
 
 
 def schur_weyl_measure(spectrum: list[float], k: int) -> dict[tuple[int, ...], float]:
@@ -33,7 +32,6 @@ def schur_weyl_measure(spectrum: list[float], k: int) -> dict[tuple[int, ...], f
     Returns:
         dict[tuple[int, ...], float]: The probabilities and their associated partition.
     """
-    ret: dict[tuple[int, ...], float] = dict()
-    for lam in partitions(k):
-        ret[lam] = dim_specht(lam) * schur_polynomial(lam, spectrum)
-    return ret
+    lams = list(partitions(k))
+    values = schur_polynomials(lams, spectrum)
+    return {lam: dim_specht(lam) * float(value) for lam, value in zip(lams, values)}

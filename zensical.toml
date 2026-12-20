@@ -18,6 +18,7 @@ nav = [
     { "Symmetric group" = "reference/symmetric_group.md" },
     { "Characters" = "reference/character.md" },
     { "Symmetric functions" = "reference/symmetric_functions.md" },
+    { "Symmetric polynomials" = "reference/symmetric_polynomial.md" },
     { "Kronecker coefficients" = "reference/kronecker.md" },
     { "Isotypic projectors" = "reference/isotypic.md" },
     { "Schur–Weyl measure" = "reference/sw_measure.md" },

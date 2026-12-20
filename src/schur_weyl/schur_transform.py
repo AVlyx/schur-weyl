@@ -69,6 +69,8 @@ from __future__ import annotations
 
 from collections import deque
 from functools import lru_cache
+from itertools import combinations_with_replacement
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 import numpy as np
 
@@ -76,6 +78,9 @@ from . import _backend
 from .tableaux import semi_standard_young_tableau
 from .young_diagrams import addable_corners, partitions
 from .young_orthonormal import _young_generator_data, syt_basis
+
+if TYPE_CHECKING:
+    from scipy.sparse import csr_array
 
 
 def _row_reading_tableau(lam: tuple[int, ...]) -> tuple[tuple[int, ...], ...]:
@@ -311,19 +316,45 @@ def _packed_isometries(lam: tuple[int, ...], d: int):
         yield a, v
 
 
+_SPARSE_TOL = 1e-12
+"""Entries below this magnitude are left out of sparse output. They are rounding residue of
+entries that vanish exactly: the nonzero entries of the isometries are far larger."""
+
+
+def _scipy_sparse():
+    try:
+        import scipy.sparse
+    except ImportError as error:
+        raise ImportError("sparse output needs scipy: pip install scipy, or schur-weyl[sparse]") from error
+    return scipy.sparse
+
+
+def _read_only(matrix):
+    """The sparse matrix, with its arrays made read-only (it is shared through a cache)."""
+    for array in (matrix.data, matrix.indices, matrix.indptr):
+        array.flags.writeable = False
+    return matrix
+
+
 @lru_cache(maxsize=None)
-def schur_transform(d: int, n: int) -> dict[tuple[int, ...], np.ndarray]:
+def schur_transform(d: int, n: int, sparse: bool = False) -> dict[tuple[int, ...], Any]:
     """The Schur transform of (C^d)^{otimes n}, as one isometry per (lam, standard tableau).
 
     Args:
         d (int): The local dimension
         n (int): The number of tensor factors
+        sparse (bool): Return scipy sparse matrices instead of dense arrays (needs scipy).
+            The isometries are sparse: column s lives on the words of content
+            content(S_s) only. Entries below 1e-12, the rounding residue of entries that
+            vanish exactly, are left out.
 
     Returns:
         dict[tuple[int, ...], np.ndarray]: for each lam |- n with len(lam) <= d, a read-only
             array V of shape (dim_specht(lam), d**n, dim_weyl(lam, d)) with V[a] = V_{lam,T_a},
             T_a = syt_basis(lam)[a] the tableau indexing row/column a of `young_orthogonal`.
             Column s of every V[a] corresponds to semi_standard_young_tableau(lam, d)[s].
+            With sparse=True, V is instead a tuple of dim_specht(lam) read-only
+            scipy.sparse.csr_array of shape (d**n, dim_weyl(lam, d)), V[a] = V_{lam,T_a}.
 
     Examples:
         >>> import numpy as np
@@ -333,6 +364,8 @@ def schur_transform(d: int, n: int) -> dict[tuple[int, ...], np.ndarray]:
         >>> np.round(V[(1, 1)][0, :, 0] * np.sqrt(2), 12) + 0.0   # the singlet
         array([ 0.,  1., -1.,  0.])
     """
+    if sparse:
+        return _schur_transform_sparse(d, n)
     core = _backend.core
     out: dict[tuple[int, ...], np.ndarray] = {}
     for lam in partitions(n, max_height=d):
@@ -346,6 +379,68 @@ def schur_transform(d: int, n: int) -> dict[tuple[int, ...], np.ndarray]:
                 blocks[a][rows, cols] = v
         blocks.flags.writeable = False
         out[lam] = blocks
+    return out
+
+
+def _schur_transform_sparse(d: int, n: int) -> dict[tuple[int, ...], tuple[csr_array, ...]]:
+    sp = _scipy_sparse()
+    out = {}
+    for lam in partitions(n, max_height=d):
+        rows, cols, starts, _, _ = _packed_layout(lam, d)
+        blocks: list[Any] = [None] * len(syt_basis(lam))
+        for a, v in _packed_isometries(lam, d):
+            keep = np.abs(v) >= _SPARSE_TOL
+            matrix = sp.csr_array((v[keep], (rows[keep], cols[keep])), shape=(d**n, len(starts)))
+            blocks[a] = _read_only(matrix)
+        out[lam] = tuple(blocks)
+    return out
+
+
+@overload
+def symmetric_subspace_isometry(d: int, k: int, sparse: Literal[False] = False) -> np.ndarray: ...
+@overload
+def symmetric_subspace_isometry(d: int, k: int, sparse: Literal[True]) -> csr_array: ...
+def symmetric_subspace_isometry(d: int, k: int, sparse: bool = False) -> np.ndarray | csr_array:
+    r"""The isometry V from the symmetric subspace Sym^k(C^d) into (C^d)^{otimes k}.
+
+    Column s is the normalized symmetrization of the basis word i_1 <= ... <= i_k, the s-th
+    tuple in lexicographic order (as itertools.combinations_with_replacement(range(d), k)
+    lists them): the sum of the distinct rearrangements of the word, divided by the square
+    root of their number. V is real, V^T V = 1, and V V^T is the projector onto the
+    symmetric subspace, isotypic_proj((k,), d). It is the lam = (k) block of the Schur
+    transform, schur_transform(d, k)[(k,)][0], computed directly and exactly.
+
+    Args:
+        d (int): The local dimension
+        k (int): The number of tensor factors
+        sparse (bool): Return a scipy.sparse.csr_array (needs scipy); it has d**k nonzeros.
+
+    Returns:
+        np.ndarray: shape (d**k, comb(d + k - 1, k)), or a csr_array of that shape
+
+    Examples:
+        >>> import numpy as np
+        >>> V = symmetric_subspace_isometry(2, 2)
+        >>> np.round(V * np.sqrt(2), 12)        # columns |00>, (|01> + |10>)/sqrt(2), |11>
+        array([[1.41421356, 0.        , 0.        ],
+               [0.        , 1.        , 0.        ],
+               [0.        , 1.        , 0.        ],
+               [0.        , 0.        , 1.41421356]])
+    """
+    if type(d) is not int or type(k) is not int or d < 1 or k < 0:
+        raise ValueError(f"expected integers d >= 1 and k >= 0, got d={d!r}, k={k!r}")
+    sorted_words = list(combinations_with_replacement(range(d), k))
+    tuples = np.array(sorted_words, dtype=np.int64).reshape(len(sorted_words), k)
+    words = np.indices((d,) * k, dtype=np.int64).reshape(k, d**k).T
+    weights = d ** np.arange(k - 1, -1, -1, dtype=np.int64)
+    # tuples are sorted, so their codes increase; each word goes to the tuple of its sorted letters
+    column = np.searchsorted(tuples @ weights, np.sort(words, axis=1) @ weights)
+    values = 1.0 / np.sqrt(np.bincount(column, minlength=len(tuples))[column])
+    shape = (d**k, len(tuples))
+    if sparse:
+        return _scipy_sparse().csr_array((values, (np.arange(d**k), column)), shape=shape)
+    out = np.zeros(shape)
+    out[np.arange(d**k), column] = values
     return out
 
 
