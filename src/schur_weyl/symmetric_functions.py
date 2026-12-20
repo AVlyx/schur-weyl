@@ -109,22 +109,22 @@ def schur_polynomials(lams: Iterable[Iterable[int]], xs: ArrayLike) -> np.ndarra
     flat = points.reshape(num_points, num_vars).astype(dtype, copy=False)
     out = np.zeros((flat.shape[0], len(lams)), dtype=dtype)
 
-    shapes, _, src, strip, starts = _branching_plan(tuple(sorted({lam for lam in lams if len(lam) <= num_vars})))
+    targets = tuple(sorted({lam for lam in lams if len(lam) <= num_vars}))
+    if not targets:
+        return out.reshape(points.shape[:-1] + (len(lams),))
+    stages, shapes = _branching_plan(targets, num_vars)
     index = {lam: i for i, lam in enumerate(shapes)}
     wanted = [(i, index[lam]) for i, lam in enumerate(lams) if lam in index]
-    if not wanted:
-        return out.reshape(points.shape[:-1] + (len(lams),))
-    max_strip = int(strip.max(initial=0))
-    chunk = max(1, _EVALUATION_BLOCK // max(len(src), 1))
+    chunk = max(1, _EVALUATION_BLOCK // max((len(src) for src, _, _ in stages), default=1))
     for first in range(0, flat.shape[0], chunk):
         block = flat[first : first + chunk]
-        values = np.zeros((len(shapes), len(block)), dtype=dtype)
-        values[0] = 1.0  # shapes[0] is the empty partition: s_() = 1
-        for j in range(num_vars):
+        values = np.ones((1, len(block)), dtype=dtype)  # s_() = 1, before any variable
+        for j, (src, strip, starts) in enumerate(stages):
+            max_strip = int(strip.max(initial=0))
             powers = np.ones((max_strip + 1, len(block)), dtype=dtype)
             for s in range(1, max_strip + 1):
                 powers[s] = powers[s - 1] * block[:, j]
-            # pairs sorted by dst, every shape has the pair (lam, lam): reduceat yields all rows in order
+            # pairs sorted by dst, every shape has at least one: reduceat yields all rows in order
             values = np.add.reduceat(values[src] * powers[strip], starts, axis=0)
         for i, a in wanted:
             out[first : first + chunk, i] = values[a]
@@ -132,36 +132,64 @@ def schur_polynomials(lams: Iterable[Iterable[int]], xs: ArrayLike) -> np.ndarra
 
 
 @lru_cache(maxsize=256)
-def _branching_plan(targets: tuple[tuple[int, ...], ...]):
-    """The partitions contained in a target, and the horizontal strips between them.
+def _branching_plan(targets: tuple[tuple[int, ...], ...], num_vars: int):
+    """The branching steps from s_() to the targets, one per variable.
 
-    Returns (shapes, dst, src, strip, starts): shapes starts with (), and pair p says that
-    shapes[dst[p]] / shapes[src[p]] is a horizontal strip of strip[p] boxes. The pairs are
-    sorted by dst, and starts[a] is the first pair of shapes[a].
+    After k of the num_vars variables, the only shapes worth carrying are those with at most
+    k rows (the others are 0) that the remaining r = num_vars - k variables can still grow
+    into a target: mu inside lam, with lam / mu of columns at most r long (lam_{i+r} <= mu_i).
+    For a short spectrum this drops most of the down-closure of the targets.
+
+    Returns (stages, shapes). Stage k, for variable k, is (src, strip, starts): pair p adds a
+    horizontal strip of strip[p] boxes to shape src[p] of the previous stage; the pairs are
+    sorted by the shape they make, and starts[a] is the first pair of shape a. shapes are
+    those of the last stage: the targets, in order.
     """
-    seen: set[tuple[int, ...]] = {()}
+    closure: set[tuple[int, ...]] = {()}
     stack: list[tuple[int, ...]] = list(targets)
     for lam in stack:
-        if lam in seen:
+        if lam in closure:
             continue
-        seen.add(lam)
+        closure.add(lam)
         for row, _ in removable_corners(lam):
             child = list(lam)
             child[row] -= 1
             stack.append(tuple(x for x in child if x))
-    shapes = sorted(seen, key=lambda lam: (sum(lam), tuple(-x for x in lam)))
-    index = {lam: i for i, lam in enumerate(shapes)}
-    dst, src, strip, starts = [], [], [], []
-    for a, lam in enumerate(shapes):
-        starts.append(len(dst))
-        # mu interlaces lam: lam_1 >= mu_1 >= lam_2 >= mu_2 >= ...
-        ranges = [range(lam[i + 1] if i + 1 < len(lam) else 0, lam[i] + 1) for i in range(len(lam))]
-        for parts in product(*ranges):
-            mu = tuple(x for x in parts if x)
-            dst.append(a)
-            src.append(index[mu])
-            strip.append(sum(lam) - sum(mu))
-    return shapes, *(np.array(values, dtype=np.int64) for values in (dst, src, strip, starts))
+    ordered = sorted(closure, key=lambda lam: (sum(lam), tuple(-x for x in lam)))
+    height = max(len(lam) for lam in targets)
+
+    def reaches(mu: tuple[int, ...], lam: tuple[int, ...], r: int) -> bool:
+        return len(mu) <= len(lam) and all(
+            m <= l for m, l in zip(mu, lam)
+        ) and all(lam[i + r] <= (mu[i] if i < len(mu) else 0) for i in range(len(lam) - r))
+
+    # The constraints stop binding once k or r reaches the height, so stages in the middle repeat.
+    @lru_cache(maxsize=None)
+    def shapes_after(k: int, r: int) -> tuple[tuple[int, ...], ...]:
+        return tuple(mu for mu in ordered if len(mu) <= k and any(reaches(mu, lam, r) for lam in targets))
+
+    @lru_cache(maxsize=None)
+    def stage(before: tuple[tuple[int, ...], ...], after: tuple[tuple[int, ...], ...]):
+        index = {mu: i for i, mu in enumerate(before)}
+        src, strip, starts = [], [], []
+        for lam in after:
+            starts.append(len(src))
+            # mu interlaces lam: lam_1 >= mu_1 >= lam_2 >= mu_2 >= ...
+            ranges = [range(lam[i + 1] if i + 1 < len(lam) else 0, lam[i] + 1) for i in range(len(lam))]
+            for parts in product(*ranges):
+                mu = tuple(x for x in parts if x)
+                if mu in index:
+                    src.append(index[mu])
+                    strip.append(sum(lam) - sum(mu))
+        return tuple(np.array(values, dtype=np.int64) for values in (src, strip, starts))
+
+    before = ((),)
+    stages = []
+    for k in range(1, num_vars + 1):
+        after = shapes_after(min(k, height), min(num_vars - k, height))
+        stages.append(stage(before, after))
+        before = after
+    return tuple(stages), before
 
 
 def _jacobi_trudi(lam: tuple[int, ...], xs: Iterable[Any]) -> float:

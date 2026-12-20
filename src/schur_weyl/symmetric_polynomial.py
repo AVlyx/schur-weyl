@@ -205,8 +205,7 @@ class SymmetricPolynomial:
         if not self._coefficients:
             return np.zeros(points.shape[:-1], dtype=np.result_type(points.dtype, np.float64))
         lams = list(self._coefficients)
-        coefficients = np.array([complex(c) if self._dtype() == np.complex128 else float(c) for c in self._coefficients.values()])
-        return schur_polynomials(lams, points) @ coefficients
+        return schur_polynomials(lams, points) @ np.array(list(self._numeric().values()))
 
     # ------------------------------------------------------------------ degree
     def homogenize(self, degree: int | None = None) -> "SymmetricPolynomial":
@@ -268,7 +267,7 @@ class SymmetricPolynomial:
         if n < self.degree:
             raise ValueError(f"a polynomial of degree {self.degree} needs at least {self.degree} copies")
         out = np.zeros((d**n, d**n), dtype=self._dtype())
-        for lam, c in self._coefficients.items():
+        for lam, c in self._numeric().items():
             if len(lam) > d:
                 continue  # Pi^lam = 0 on (C^d)^{otimes |lam|}
             block = np.ones((1, 1)) if lam == () else isotypic_proj(lam, d) / dim_specht(lam)
@@ -303,7 +302,7 @@ class SymmetricPolynomial:
             raise ValueError(f"a polynomial of degree {self.degree} needs at least {self.degree} axes, got {axes}")
         d = tensor.shape[axes[0]] if axes else 1
         out = np.zeros(tensor.shape, dtype=np.result_type(tensor.dtype, self._dtype()))
-        for lam, c in self._coefficients.items():
+        for lam, c in self._numeric().items():
             if len(lam) > d:
                 continue
             if lam == ():
@@ -313,8 +312,17 @@ class SymmetricPolynomial:
         return out
 
     def _dtype(self) -> np.dtype:
-        """complex128 if a coefficient is complex, else float64: the dtype of the operators."""
-        return np.dtype(np.complex128 if any(isinstance(c, complex) for c in self._coefficients.values()) else np.float64)
+        """complex128 if a coefficient is complex (of any type, numpy's included), else float64."""
+        return np.dtype(np.complex128 if any(np.iscomplexobj(c) for c in self._coefficients.values()) else np.float64)
+
+    def _numeric(self) -> dict[Partition, Any]:
+        """The coefficients as Python floats, or complexes if any is complex, for numpy arithmetic.
+
+        Exact types (Fraction, big int) would otherwise make object arrays, and numpy scalars of
+        other precisions (float32, complex64) would set the result dtype.
+        """
+        convert = complex if self._dtype() == np.complex128 else float
+        return {lam: convert(c) for lam, c in self._coefficients.items()}
 
     # ------------------------------------------------------------------ arithmetic
     @staticmethod
@@ -383,6 +391,11 @@ class SymmetricPolynomial:
         return self._coefficients == other._coefficients
 
     def __hash__(self) -> int:
+        # A constant equals its value (P == 1), so it must hash like it; 0 for the zero polynomial.
+        if not self._coefficients:
+            return hash(0)
+        if list(self._coefficients) == [()]:
+            return hash(self._coefficients[()])
         return hash(tuple(self._coefficients.items()))
 
     def __repr__(self) -> str:

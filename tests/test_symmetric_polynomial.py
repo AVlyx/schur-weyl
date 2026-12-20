@@ -161,3 +161,34 @@ def test_apply_matches_observable():
     assert np.allclose(P.apply(batched, axes=(0, 2, 3)), expected)
     with pytest.raises(ValueError):
         P.apply(batched, axes=(0, 2))
+
+
+@pytest.mark.parametrize(
+    "coefficient, dtype",
+    [
+        (Fraction(1, 3), np.float64),
+        (10**30, np.float64),  # beyond int64
+        (np.float32(0.25), np.float64),
+        (np.complex64(1 - 2j), np.complex128),
+    ],
+)
+def test_operators_accept_any_coefficient_type(coefficient, dtype):
+    d = 2
+    P = SP({(2,): coefficient, (1, 1): 1})
+    reference = SP({(2,): complex(coefficient) if np.iscomplexobj(coefficient) else float(coefficient), (1, 1): 1})
+    O = P.observable(d)
+    assert O.dtype == dtype
+    assert np.allclose(O, reference.observable(d))
+    psi = np.random.default_rng(8).normal(size=(d, d))
+    applied = P.apply(psi)
+    assert applied.dtype == dtype
+    assert np.allclose(applied, reference.apply(psi))
+    assert np.isclose(P([0.6, 0.4]), reference([0.6, 0.4]))
+
+
+def test_hash_agrees_with_equality_to_numbers():
+    for value in (0, 1, -3, 2.5, Fraction(1, 2), 1 + 2j):
+        P = SP.constant(value)
+        assert P == value and hash(P) == hash(value)
+    assert len({SP.constant(1), 1, SP({(): Fraction(1)})}) == 1
+    assert SP.constant(1) in {1.0} and SP() in {0: "zero"}

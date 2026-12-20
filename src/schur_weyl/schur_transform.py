@@ -336,7 +336,10 @@ def _read_only(matrix):
     return matrix
 
 
-@lru_cache(maxsize=None)
+@overload
+def schur_transform(d: int, n: int, sparse: Literal[False] = False) -> dict[tuple[int, ...], np.ndarray]: ...
+@overload
+def schur_transform(d: int, n: int, sparse: Literal[True]) -> dict[tuple[int, ...], tuple[csr_array, ...]]: ...
 def schur_transform(d: int, n: int, sparse: bool = False) -> dict[tuple[int, ...], Any]:
     """The Schur transform of (C^d)^{otimes n}, as one isometry per (lam, standard tableau).
 
@@ -364,8 +367,22 @@ def schur_transform(d: int, n: int, sparse: bool = False) -> dict[tuple[int, ...
         >>> np.round(V[(1, 1)][0, :, 0] * np.sqrt(2), 12) + 0.0   # the singlet
         array([ 0.,  1., -1.,  0.])
     """
-    if sparse:
-        return _schur_transform_sparse(d, n)
+    # The caches are keyed by (d, n) alone, however the function is called.
+    return _schur_transform_sparse(d, n) if sparse else _schur_transform_dense(d, n)
+
+
+def _clear_schur_transform_caches() -> None:
+    """Empty the caches of schur_transform, dense and sparse."""
+    _schur_transform_dense.cache_clear()
+    _schur_transform_sparse.cache_clear()
+
+
+# schur_transform was an lru_cache wrapper up to 1.1.0; keep its cache_clear().
+setattr(schur_transform, "cache_clear", _clear_schur_transform_caches)  # noqa: B010
+
+
+@lru_cache(maxsize=None)
+def _schur_transform_dense(d: int, n: int) -> dict[tuple[int, ...], np.ndarray]:
     core = _backend.core
     out: dict[tuple[int, ...], np.ndarray] = {}
     for lam in partitions(n, max_height=d):
@@ -382,6 +399,7 @@ def schur_transform(d: int, n: int, sparse: bool = False) -> dict[tuple[int, ...
     return out
 
 
+@lru_cache(maxsize=None)
 def _schur_transform_sparse(d: int, n: int) -> dict[tuple[int, ...], tuple[csr_array, ...]]:
     sp = _scipy_sparse()
     out = {}
