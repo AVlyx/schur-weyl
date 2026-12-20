@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "schur-weyl"
-version = "1.1.0"
+version = "1.1.1"
 description = "Tools from Schur-Weyl duality"
 readme = "README.md"
 requires-python = ">=3.10"
