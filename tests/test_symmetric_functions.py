@@ -179,3 +179,13 @@ def test_littlewood_richardson_pieri_and_coefficient_edges():
     assert littlewood_richardson_coefficient((2, 1), (1,), (5,)) == 0  # wrong size
     with pytest.raises(ValueError):
         littlewood_richardson((1, 2), (1,))
+
+
+def test_schur_polynomials_more_variables_than_rows():
+    # The plan drops shapes that are still unreachable or can no longer reach a target; check
+    # targets far shorter than the spectrum, taller than it, and of mixed sizes together.
+    xs = list(np.random.default_rng(11).dirichlet(np.ones(9)))
+    lams = [(), (1,), (3,), (2, 1), (2, 2), (1, 1, 1), (4, 2, 1), (2,) * 5, (1,) * 9, (1,) * 10, (6, 1, 1, 1)]
+    for lam, value in zip(lams, schur_polynomials(lams, xs)):
+        exact = float(_exact_schur(lam, xs)) if len(lam) <= len(xs) else 0.0
+        assert abs(value - exact) <= 1e-14 * abs(exact)

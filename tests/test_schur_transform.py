@@ -1,3 +1,4 @@
+import importlib.util
 import itertools
 import math
 from functools import reduce
@@ -8,6 +9,7 @@ import pytest
 from schur_weyl.dimensions import dim_specht, dim_weyl
 from schur_weyl.isotypic import _perm_index_map, isotypic_proj
 from schur_weyl.schur_transform import (
+    _clear_schur_transform_caches,
     schur_transform,
     schur_transform_matrix,
     symmetric_subspace_isometry,
@@ -204,7 +206,7 @@ def test_characters_against_schur_polynomial(d, n):
 @pytest.mark.parametrize("d, n", CASES)
 def test_real_and_deterministic(d, n):
     V = schur_transform(d, n)
-    schur_transform.cache_clear()
+    _clear_schur_transform_caches()
     W = schur_transform(d, n)
     for lam in V:
         assert V[lam].dtype == np.float64
@@ -339,7 +341,7 @@ def test_sparse_matches_dense(d, n):
             assert np.allclose(matrix.toarray(), dense[lam][a], atol=1e-12)
             assert np.all(np.abs(matrix.data) >= 1e-12)
             assert not matrix.data.flags.writeable
-            assert np.allclose((matrix.T @ matrix).toarray(), np.eye(matrix.shape[1]))
+            assert np.allclose((matrix.T @ matrix).toarray(), np.eye(dense[lam][a].shape[1]))
 
 
 @pytest.mark.parametrize("d, k", [(1, 3), (2, 0), (2, 1), (2, 4), (3, 3), (4, 2)])
@@ -371,3 +373,14 @@ def test_symmetric_subspace_isometry_sparse_and_errors(monkeypatch):
     monkeypatch.setitem(sys.modules, "scipy.sparse", None)  # as if scipy were not installed
     with pytest.raises(ImportError, match="scipy"):
         symmetric_subspace_isometry(2, 2, sparse=True)
+
+
+def test_cache_keyed_by_d_and_n_only():
+    _clear_schur_transform_caches()
+    dense = schur_transform(2, 3)
+    assert schur_transform(2, 3, False) is dense and schur_transform(2, 3, sparse=False) is dense
+    if importlib.util.find_spec("scipy") is not None:
+        assert schur_transform(2, 3, True) is schur_transform(2, 3, sparse=True)
+    _clear_schur_transform_caches()
+    assert schur_transform(2, 3) is not dense
+    schur_transform.cache_clear()  # type: ignore[attr-defined]  # kept from the lru_cache days

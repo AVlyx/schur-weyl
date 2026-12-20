@@ -15,10 +15,10 @@ from schur_weyl.schur_transform import (
     _jucys_murphy_projection,
     _packed_layout,
     _row_reading_tableau,
+    _schur_transform_dense,
     _tableau_walk,
     _weight_spaces,
     apply_schur_transform,
-    schur_transform,
 )
 from schur_weyl.young_diagrams import _partitions_python
 from schur_weyl.young_orthonormal import (
@@ -167,9 +167,9 @@ def test_jucys_murphy_projection_matches_numpy(lam, d, monkeypatch):
 
 @pytest.mark.parametrize("d,n", [(2, 1), (2, 4), (3, 3), (3, 5), (2, 7), (4, 4)])
 def test_schur_transform_matches_numpy(d, n, monkeypatch):
-    compiled = schur_transform.__wrapped__(d, n)  # bypass the cache
+    compiled = _schur_transform_dense.__wrapped__(d, n)  # bypass the cache
     monkeypatch.setattr(_backend, "core", None)
-    reference = schur_transform.__wrapped__(d, n)
+    reference = _schur_transform_dense.__wrapped__(d, n)
     assert compiled.keys() == reference.keys()
     for lam in compiled:
         assert np.allclose(compiled[lam], reference[lam], atol=1e-13)

@@ -21,7 +21,7 @@ from schur_weyl import (
     get_num_threads,
     set_num_threads,
 )
-from schur_weyl.schur_transform import schur_transform
+from schur_weyl.schur_transform import _schur_transform_dense
 from schur_weyl.young_orthonormal import young_orthogonal
 
 compiled = pytest.mark.skipif(_backend.core is None, reason="compiled extension not loaded")
@@ -108,7 +108,7 @@ def test_isotypic_identical_across_threads(complex_input):
 def test_schur_transform_identical_across_threads(batch):
     tensor = _rng().normal(size=(2,) * 14 + batch)
     assert _identical_across_threads(lambda: apply_schur_transform(tensor, axes=tuple(range(14))))
-    assert _identical_across_threads(lambda: schur_transform.__wrapped__(3, 7))
+    assert _identical_across_threads(lambda: _schur_transform_dense.__wrapped__(3, 7))
 
 
 @compiled
