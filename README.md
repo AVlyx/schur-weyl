@@ -11,6 +11,8 @@ $$(\mathbb{C}^d)^{\otimes n} \cong \bigoplus_{\lambda} S^\lambda \otimes V_\lamb
 
 This package implements the combinatorics and linear algebra needed to work with that decomposition directly: partitions and Young tableaux, dimension formulas, symmetric-group characters via Murnaghan–Nakayama, Schur polynomials, Kronecker coefficients, isotypic projectors on tensor space, the Schur–Weyl measure, Young's orthogonal form for the irreducible representations of $S_n$, and the Schur transform.
 
+It is written for researchers who need these objects numerically, above all in quantum information, where permutation symmetry of many copies of a state is everywhere: spectrum estimation and tomography, the symmetric subspace, and semidefinite programs reduced by symmetry. Computer algebra systems such as SageMath have the combinatorics but do not act on tensors; quantum-information toolkits have the symmetric and antisymmetric projectors but not the other blocks. This package does both, with the tableaux that label the representations indexing the operators too.
+
 📖 **[Documentation](https://avlyx.github.io/schur-weyl/)** — one page per module, with the math behind it and worked examples.
 
 ## Installation
@@ -21,9 +23,9 @@ Requires Python ≥ 3.10.
 pip install schur-weyl
 ```
 
-The package itself only depends on `numpy`. The wheels include a compiled C++ extension for the expensive routines; where no wheel fits your platform, pip builds it from source, which needs a C++17 compiler. Every routine also has a pure-Python implementation, which gives the same results and is used whenever the extension is missing. `schur_weyl.backend()` says which one is in use, and setting the environment variable `SCHUR_WEYL_PURE_PYTHON=1` before importing forces the pure-Python one. Sparse output (`schur_transform(d, n, sparse=True)`, `symmetric_subspace_isometry(d, k, sparse=True)`) additionally needs scipy: `pip install "schur-weyl[sparse]"`.
+The package itself only depends on `numpy`. The wheels on PyPI (64-bit Linux, macOS and Windows, CPython 3.10 and later) include a compiled C++ extension for the expensive routines, so installing needs no compiler. Where no wheel fits your platform, pip builds the extension from source, which needs a C++17 compiler: without one the install fails. Every routine also has a pure-Python implementation. It is the reference the extension is tested against, and it handles the inputs the extension does not take (listed below). `schur_weyl.backend()` says whether the extension is loaded, and setting the environment variable `SCHUR_WEYL_PURE_PYTHON=1` before importing runs everything in pure Python instead, which is meant for testing and debugging. Sparse output (`schur_transform(d, n, sparse=True)`, `symmetric_subspace_isometry(d, k, sparse=True)`) additionally needs scipy: `pip install "schur-weyl[sparse]"`.
 
-The extension currently covers partition and tableau enumeration, character tables and the character rows behind Kronecker coefficients (both up to $n = 35$), Kostka matrices with their inverses, Young's orthogonal form, and the tensor work in `apply_isotypic_proj`, `schur_transform` and `apply_schur_transform` (for float64 and complex128 tensors; other dtypes use numpy). The combinatorics run 10–200× faster than in pure Python (`kostka_matrix(25)`: 0.19 s instead of 5.4 s), `young_orthogonal` about 16×, `apply_schur_transform` 3–4× and `apply_isotypic_proj` about 2× on large tensors, where memory bandwidth is the limit.
+The extension currently covers partition and tableau enumeration, character tables and the character rows behind Kronecker coefficients (both up to $n = 35$), Kostka matrices with their inverses, Young's orthogonal form, and the tensor work in `apply_isotypic_proj`, `schur_transform` and `apply_schur_transform` (for float64 and complex128 tensors). Everything else runs in pure Python: larger character tables, other dtypes, and partitions given in a non-standard form, such as with zero parts. The combinatorics run 10–200× faster than in pure Python (`kostka_matrix(25)`: 0.19 s instead of 5.4 s), `young_orthogonal` about 16×, `apply_schur_transform` 3–4× and `apply_isotypic_proj` about 2× on large tensors, where memory bandwidth is the limit.
 
 The tensor routines and `young_orthogonal` also use several threads on large inputs: by default as many as the machine has, at most 8. `schur_weyl.set_num_threads(n)` changes that (and `get_num_threads()` reads it), as does the environment variable `SCHUR_WEYL_NUM_THREADS` set before importing. The work is split so that every number is computed in the same order whatever the thread count, so the results are identical, not just close. On 8 threads `young_orthogonal` gets another 3× and `apply_schur_transform` 2–3× on large tensors; `apply_isotypic_proj` gains about 1.5×, being limited by memory bandwidth.
 
@@ -126,6 +128,10 @@ The documentation site is built with [Zensical](https://zensical.org) and deploy
 pip install -e ".[docs]"
 zensical serve
 ```
+
+## Contributing
+
+Bug reports, questions and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

@@ -13,15 +13,26 @@ $$
 This package gives you both sides of that sum — the combinatorics of $\lambda$,
 and the linear algebra that projects onto each block.
 
+It is written for researchers who need these objects numerically, above all in
+quantum information, where permutation symmetry of many copies of a state is
+everywhere: spectrum estimation and tomography, the symmetric subspace, and
+semidefinite programs reduced by symmetry. Computer algebra systems have the
+combinatorics but do not act on tensors; quantum-information toolkits have the
+symmetric and antisymmetric projectors but not the other blocks. This package
+does both, with the tableaux that label the representations indexing the
+operators too.
+
 # Install
 
 ```bash
 pip install schur-weyl
 ```
 
-Requires Python ≥ 3.10. The only runtime dependency is `numpy`. A compiled C++
-extension speeds up the expensive routines; without it, the same results come
-from the pure-Python implementation, and `backend()` says which one is in use.
+Requires Python ≥ 3.11. The only runtime dependency is `numpy`. A compiled C++
+extension, included in the wheels on PyPI, speeds up the expensive routines.
+The pure-Python implementation gives the same results: it is the reference the
+extension is tested against, and it handles the inputs the extension does not
+take. `backend()` says whether the extension is loaded.
 `set_num_threads()` sets how many threads it may use on large inputs.
 For local development, install it editable with the `dev` extra, which adds
 `pytest` and `ruff` and compiles the extension:
@@ -75,7 +86,15 @@ License.
 from ._backend import backend, get_num_threads, set_num_threads
 from .young_diagrams import partitions, partition_conjugate, hook_lenght, cells, majorizes, addable_corners, removable_corners, is_in_partition
 from .dimensions import dim_specht, dim_weyl
-from .tableaux import standard_young_tableaux, semi_standard_young_tableau_by_content, semi_standard_young_tableau, kostka, kostka_matrix, inverse_kostka_matrix, reverse_reading_word
+from .tableaux import (
+    standard_young_tableaux,
+    semi_standard_young_tableau_by_content,
+    semi_standard_young_tableau,
+    kostka,
+    kostka_matrix,
+    inverse_kostka_matrix,
+    reverse_reading_word,
+)
 from .symmetric_functions import (
     schur_polynomial,
     schur_polynomials,

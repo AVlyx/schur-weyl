@@ -17,8 +17,10 @@ algebra that projects onto each block.
 Conventions used throughout: partitions are plain tuples in weakly decreasing order, tableaux are
 tuples of tuples, and permutations are 0-indexed one-line tuples, so everything composes with
 ordinary Python; the one class, `SymmetricPolynomial`, holds a polynomial by its Schur coefficients. Requires Python >= 3.10; the only runtime dependency is
-`numpy`. A compiled C++ extension speeds up the expensive routines, with a pure-Python fallback that
-gives the same results; `schur_weyl.backend()` says which is in use.
+`numpy`. A compiled C++ extension (in the PyPI wheels) speeds up the expensive routines; a pure-Python
+reference implementation gives the same results, is what the extension is tested against, and
+handles the inputs the extension does not take. `schur_weyl.backend()` says whether the extension
+is loaded.
 
 ## Install
 

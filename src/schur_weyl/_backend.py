@@ -1,9 +1,19 @@
 """Which implementation runs the hot paths: the compiled extension `_core`, or pure Python.
 
-The pure-Python code is the reference implementation and the fallback: it is used when the
-extension was not built (an install from the sdist without a compiler) or when the
-environment variable SCHUR_WEYL_PURE_PYTHON is set to anything but "" or "0".  Modules that
-have a compiled kernel check `core is not None` and dispatch to it:
+The pure-Python code is the reference implementation. It has three jobs:
+
+- It is what the compiled kernels are tested against (tests/test_core.py,
+  tests/test_core_tensor.py), and CI runs the whole suite on it alone as well.
+- It handles the inputs the kernels do not take: character tables beyond
+  core.MAX_CHARACTER_N, tensors other than float64 and complex128, and partitions that are not
+  positive, weakly decreasing C ints.
+- It runs everything when the extension is not loaded: when the environment variable
+  SCHUR_WEYL_PURE_PYTHON is set to anything but "" or "0" (for testing and debugging), or when
+  `_core` cannot be imported, as in a source checkout that has not been built. An install from
+  PyPI always has the extension: the wheels include it, and a build from the sdist fails
+  without a C++ compiler rather than leaving it out.
+
+Modules that have a compiled kernel check `core is not None` and dispatch to it:
 
 - young_diagrams.partitions
 - tableaux.standard_young_tableaux, semi_standard_young_tableau(_by_content), kostka_matrix,
