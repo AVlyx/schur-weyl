@@ -8,9 +8,10 @@ character sums elsewhere in the package run over.
 """
 
 from itertools import permutations
-from typing import Any, Generator
+from typing import Generator
 from collections import Counter, defaultdict
 from math import factorial
+from ._validation import as_multiset, as_permutation
 from .young_diagrams import partitions
 
 
@@ -33,6 +34,8 @@ def permutation_compose(pi: tuple[int, ...], sigma: tuple[int, ...]) -> tuple[in
         >>> permutation_compose((0, 1, 2), (2, 0, 1))
         (2, 0, 1)
     """
+    pi = as_permutation(pi)
+    sigma = as_permutation(sigma, len(pi))
     return tuple(pi[sigma[i]] for i in range(len(pi)))
 
 
@@ -45,6 +48,11 @@ def permutation_inverse(sigma: tuple[int, ...]) -> tuple[int, ...]:
         >>> permutation_inverse((0, 1, 2))
         (0, 1, 2)
     """
+    return _inverse(as_permutation(sigma))
+
+
+def _inverse(sigma: tuple[int, ...]) -> tuple[int, ...]:
+    """permutation_inverse, for a permutation known to be valid."""
     result = [0] * len(sigma)
     for i, s in enumerate(sigma):
         result[s] = i
@@ -75,7 +83,7 @@ def all_permutations_by_cycle_type(n: int) -> dict[tuple[int, ...], list[tuple[i
     """
     cycle_and_perm: dict[tuple[int, ...], list[tuple[int, ...]]] = defaultdict(list)
     for p in permutations(range(n)):
-        cycle_and_perm[permutation_cycle_type(p)].append(p)
+        cycle_and_perm[_cycle_type(p)].append(p)
     return cycle_and_perm
 
 
@@ -96,7 +104,11 @@ def permutation_cycle_type(perm: tuple[int, ...]) -> tuple[int, ...]:
         >>> permutation_cycle_type((1, 0, 2))
         (2, 1)
     """
+    return _cycle_type(as_permutation(perm))
 
+
+def _cycle_type(perm: tuple[int, ...]) -> tuple[int, ...]:
+    """permutation_cycle_type, for a permutation known to be valid."""
     seen: list[bool] = [False] * len(perm)
     cycles: list[int] = []
     for i in range(len(perm)):
@@ -150,5 +162,5 @@ def permutation_conjugacy_class_size(cycle_type: tuple[int, ...]) -> int:
         >>> permutation_conjugacy_class_size((2,1,1))
         6
     """
-
+    cycle_type = as_multiset(cycle_type)
     return factorial(sum(cycle_type)) // _z_for_permutation_conjugacy_class_size(cycle_type)

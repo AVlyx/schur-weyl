@@ -112,4 +112,4 @@ from .character import character_table
 from .sw_measure import schur_weyl_measure
 from .isotypic import isotypic_proj, apply_isotypic_proj
 from .kronecker import kronecker_coefficient
-from .schur_transform import schur_transform, schur_transform_matrix, apply_schur_transform, symmetric_subspace_isometry
+from .schur_transform import schur_transform, schur_transform_matrix, apply_schur_transform, apply_inverse_schur_transform, gl_irrep, symmetric_subspace_isometry

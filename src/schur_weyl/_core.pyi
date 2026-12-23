@@ -103,6 +103,15 @@ def schur_apply(v0: Annotated[NDArray[numpy.float64], dict(order='C', device='cp
 def schur_apply(v0: Annotated[NDArray[numpy.float64], dict(order='C', device='cpu', writable=False)], moves: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], index: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], depth: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], k: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], r: Annotated[NDArray[numpy.float64], dict(order='C', device='cpu', writable=False)], starts: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], f: int, psi: Annotated[NDArray[numpy.complex128], dict(order='C', device='cpu', writable=False)]) -> NDArray[numpy.complex128]:
     """The Schur transform blocks [s, a, b] of the packed psi, for one lam."""
 
+@overload
+def schur_apply_inverse(v0: Annotated[NDArray[numpy.float64], dict(order='C', device='cpu', writable=False)], moves: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], index: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], depth: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], k: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], r: Annotated[NDArray[numpy.float64], dict(order='C', device='cpu', writable=False)], starts: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], blocks: Annotated[NDArray[numpy.float64], dict(order='C', device='cpu', writable=False)]) -> NDArray[numpy.float64]: ...
+
+@overload
+def schur_apply_inverse(v0: Annotated[NDArray[numpy.float64], dict(order='C', device='cpu', writable=False)], moves: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], index: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], depth: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], k: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], r: Annotated[NDArray[numpy.float64], dict(order='C', device='cpu', writable=False)], starts: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], blocks: Annotated[NDArray[numpy.complex128], dict(order='C', device='cpu', writable=False)]) -> NDArray[numpy.complex128]:
+    """
+    The packed tensor [e, b] of the Schur transform blocks [s, a, b], for one lam.
+    """
+
 def jucys_murphy_projection(vectors: Annotated[NDArray[numpy.float64], dict(order='C', device='cpu', writable=False)], adjacent: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu', writable=False)], n: int, steps: Sequence[tuple[int, float, float]]) -> NDArray[numpy.float64]:
     """
     Apply the steps (k, target, c): v <- (X_k v - c v) / (target - c) inside one weight space.

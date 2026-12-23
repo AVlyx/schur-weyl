@@ -24,6 +24,7 @@ Examples:
 from typing import Generator, Optional
 
 from . import _backend
+from ._validation import as_partition
 
 _INT64_SAFE = 2**62
 
@@ -118,6 +119,7 @@ def partition_conjugate(lam: tuple[int, ...]) -> tuple[int, ...]:
         >>> partition_conjugate(())
         ()
     """
+    lam = as_partition(lam)
     if not lam:
         return ()
     result: list[int] = [0] * lam[0]
@@ -143,6 +145,14 @@ def hook_lenght(lam: tuple[int, ...], i: int, j: int) -> int:
         >>> hook_lenght((4, 3, 3, 2), 2, 1)
         3
     """
+    lam = as_partition(lam)
+    if not (0 <= i < len(lam) and 0 <= j < lam[i]):
+        raise ValueError(f"({i}, {j}) is not a cell of {lam}")
+    return _hook_length(lam, i, j)
+
+
+def _hook_length(lam: tuple[int, ...], i: int, j: int) -> int:
+    """hook_lenght, for a partition and a cell known to be valid."""
     return (lam[i] - j) + sum(1 for l in range(i + 1, len(lam)) if lam[l] > j)  # (arm + 1) + leg
 
 
@@ -159,9 +169,8 @@ def cells(lam: tuple[int, ...]) -> Generator[tuple[int, int], None, None]:
         >>> list(cells((3, 2, 1)))
         [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (2, 0)]
     """
-    for i in range(len(lam)):
-        for j in range(lam[i]):
-            yield (i, j)
+    lam = as_partition(lam)
+    return ((i, j) for i in range(len(lam)) for j in range(lam[i]))
 
 
 def majorizes(lam: tuple[int, ...], nu: tuple[int, ...]) -> bool:
@@ -169,7 +178,7 @@ def majorizes(lam: tuple[int, ...], nu: tuple[int, ...]) -> bool:
 
     Args:
         lam (tuple[int, ...]): a partition
-        nu (tuple[int, ...]): a partition of the same size as lambda. Otherwise the result is undefined
+        nu (tuple[int, ...]): a partition of the same size as lam
 
     Returns:
         bool: True if lam majorizes nu
@@ -184,6 +193,9 @@ def majorizes(lam: tuple[int, ...], nu: tuple[int, ...]) -> bool:
         >>> majorizes((2, 1), (2, 1))
         True
     """
+    lam, nu = as_partition(lam), as_partition(nu)
+    if sum(lam) != sum(nu):
+        raise ValueError(f"size mismatch: |{lam}| != |{nu}|")
     if len(nu) < len(lam):
         return False
     c_lam, c_nu = 0, 0
@@ -209,6 +221,11 @@ def addable_corners(lam: tuple[int, ...]) -> Generator[tuple[int, int], None, No
         [(0, 2), (2, 1), (3, 0)]
 
     """
+    return _addable_corners(as_partition(lam))
+
+
+def _addable_corners(lam: tuple[int, ...]) -> Generator[tuple[int, int], None, None]:
+    """addable_corners, for a partition known to be valid."""
     if not lam:
         yield (0, 0)
         return
@@ -232,6 +249,11 @@ def removable_corners(lam: tuple[int, ...]) -> Generator[tuple[int, int], None, 
         >>> list(removable_corners((2, 2, 1)))
         [(2, 0), (1, 1)]
     """
+    return _removable_corners(as_partition(lam))
+
+
+def _removable_corners(lam: tuple[int, ...]) -> Generator[tuple[int, int], None, None]:
+    """removable_corners, for a partition known to be valid."""
     if not lam:
         return
     yield len(lam) - 1, lam[-1] - 1
@@ -257,4 +279,5 @@ def is_in_partition(lam: tuple[int, ...], i: int, j: int) -> bool:
         >>> is_in_partition((2, 1), 1, 0)
         True
     """
-    return len(lam) > i and lam[i] > j
+    lam = as_partition(lam)
+    return 0 <= i < len(lam) and 0 <= j < lam[i]

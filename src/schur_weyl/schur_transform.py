@@ -16,7 +16,9 @@ and $q_\lambda$ those of $GL_d$. `schur_transform(d, n)` gives the same
 transform as one isometry $V_{\lambda, T}$ per partition $\lambda$ and standard
 tableau $T$; `schur_transform_matrix(d, n)` stacks them into $U$. Both hold
 $d^{2n}$ numbers; to transform a tensor, `apply_schur_transform` computes
-$U\psi$, split by $\lambda$, from one isometry per partition. The
+$U\psi$, split by $\lambda$, from one isometry per partition, and
+`apply_inverse_schur_transform` goes back, from the blocks to the tensor.
+`gl_irrep(lam, g)` is the matrix $q_\lambda(g)$, in the same basis. The
 construction is deterministic and real, with no eigensolver: it projects onto a
 joint eigenspace of the Jucys–Murphy elements for one tableau, and reaches the
 others with adjacent transpositions, exactly as in Young's orthogonal form, so
@@ -68,15 +70,19 @@ Construction (deterministic, no eigensolver, everything real):
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Mapping
 from functools import lru_cache
-from itertools import combinations_with_replacement
+from itertools import combinations_with_replacement, pairwise
+from math import prod
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 import numpy as np
 
 from . import _backend
+from ._validation import as_axes, as_factor_axes, as_int, as_partition
+from .dimensions import dim_specht, dim_weyl
 from .tableaux import semi_standard_young_tableau
-from .young_diagrams import addable_corners, partitions
+from .young_diagrams import _addable_corners, partitions
 from .young_orthonormal import _young_generator_data, syt_basis
 
 if TYPE_CHECKING:
@@ -155,7 +161,7 @@ def _projection_steps(T0) -> tuple[tuple[int, int, int], ...]:
     for k in range(1, n + 1):
         i, j = pos[k]
         target = j - i
-        for ci, cj in addable_corners(tuple(shape)):
+        for ci, cj in _addable_corners(tuple(shape)):
             if cj - ci != target:
                 steps.append((k, target, cj - ci))
         if i == len(shape):
@@ -367,6 +373,7 @@ def schur_transform(d: int, n: int, sparse: bool = False) -> dict[tuple[int, ...
         >>> np.round(V[(1, 1)][0, :, 0] * np.sqrt(2), 12) + 0.0   # the singlet
         array([ 0.,  1., -1.,  0.])
     """
+    d, n = as_int(d, "d", 1), as_int(n, "n", 0)
     # The caches are keyed by (d, n) alone, however the function is called.
     return _schur_transform_sparse(d, n) if sparse else _schur_transform_dense(d, n)
 
@@ -445,8 +452,7 @@ def symmetric_subspace_isometry(d: int, k: int, sparse: bool = False) -> np.ndar
                [0.        , 1.        , 0.        ],
                [0.        , 0.        , 1.41421356]])
     """
-    if type(d) is not int or type(k) is not int or d < 1 or k < 0:
-        raise ValueError(f"expected integers d >= 1 and k >= 0, got d={d!r}, k={k!r}")
+    d, k = as_int(d, "d", 1), as_int(k, "k", 0)
     sorted_words = list(combinations_with_replacement(range(d), k))
     tuples = np.array(sorted_words, dtype=np.int64).reshape(len(sorted_words), k)
     words = np.indices((d,) * k, dtype=np.int64).reshape(k, d**k).T
@@ -517,15 +523,9 @@ def apply_schur_transform(tensor: np.ndarray, axes: tuple[int, ...] | None = Non
         (3, 1, 5)
     """
     tensor = np.asarray(tensor)
-    if axes is None:
-        axes = tuple(range(tensor.ndim))
-    axes = tuple(a % tensor.ndim for a in axes)
+    axes = as_factor_axes(range(tensor.ndim) if axes is None else axes, tensor.shape)
     if not axes:
         raise ValueError("expected at least one tensor-factor axis")
-    if len(set(axes)) != len(axes):
-        raise ValueError(f"axes must be distinct, got {axes}")
-    if len({tensor.shape[a] for a in axes}) != 1:
-        raise ValueError(f"axes must have equal length, got {[tensor.shape[a] for a in axes]}")
     n, d = len(axes), tensor.shape[axes[0]]
     batch_shape = tuple(length for a, length in enumerate(tensor.shape) if a not in axes)
     dtype = np.result_type(tensor.dtype, np.float64)
@@ -547,3 +547,130 @@ def apply_schur_transform(tensor: np.ndarray, axes: tuple[int, ...] | None = Non
             block[:, a] = np.add.reduceat(v[:, None] * packed_psi, starts, axis=0)
         out[lam] = block.reshape(block.shape[:2] + batch_shape)
     return out
+
+
+def apply_inverse_schur_transform(
+    blocks: Mapping[tuple[int, ...], np.ndarray], d: int, axes: tuple[int, ...] | None = None
+) -> np.ndarray:
+    """Apply the inverse Schur transform U^T to blocks, without building U.
+
+    Undoes `apply_schur_transform`: with the same axes, it gives the tensor back.  The blocks may
+    be changed in between, which is how to apply an operator that is block diagonal in the
+    Schur basis: q_lam (x) 1 acts on the first axis of the lam block, 1 (x) rho^lam on the
+    second.  Blocks left out count as zero, so passing one block alone gives the component of
+    the tensor in that isotypic subspace.
+
+    Args:
+        blocks (Mapping[tuple[int, ...], np.ndarray]): for each lam, all partitions of the same n
+            with at most d rows, an array of shape (dim_weyl(lam, d), dim_specht(lam)) + the batch
+            shape, the same batch shape for all.  At least one block.
+        d (int): The local dimension
+        axes (tuple[int, ...] | None): Where the n tensor factors go in the result, in slot order.
+            The batch axes fill the other places, in order.  Defaults to the first n axes.
+
+    Returns:
+        np.ndarray: The tensor, with n axes of length d and the batch axes
+
+    Examples:
+        >>> import numpy as np
+        >>> from schur_weyl import apply_isotypic_proj
+        >>> psi = np.random.default_rng(0).normal(size=(2, 2, 2))
+        >>> blocks = apply_schur_transform(psi)
+        >>> bool(np.allclose(apply_inverse_schur_transform(blocks, d=2), psi))
+        True
+
+        One block alone is an isotypic projection:
+
+        >>> part = apply_inverse_schur_transform({(2, 1): blocks[(2, 1)]}, d=2)
+        >>> bool(np.allclose(part, apply_isotypic_proj(psi, (2, 1))))
+        True
+    """
+    d = as_int(d, "d", 1)
+    if not blocks:
+        raise ValueError("expected at least one block")
+    arrays = {as_partition(lam): np.asarray(block) for lam, block in blocks.items()}
+    if len(arrays) != len(blocks):
+        raise ValueError(f"the same partition is given twice in {list(blocks)}")
+    if len({sum(lam) for lam in arrays}) != 1:
+        raise ValueError(f"the blocks must belong to partitions of the same n, got {list(arrays)}")
+    n = sum(next(iter(arrays)))
+    batch_shape = next(iter(arrays.values())).shape[2:]
+    for lam, block in arrays.items():
+        if len(lam) > d:
+            raise ValueError(f"{lam} has more than d={d} rows: it has no block")
+        expected = (dim_weyl(lam, d), dim_specht(lam)) + batch_shape
+        if block.shape != expected:
+            raise ValueError(f"expected a block of shape {expected} for lam={lam}, got {block.shape}")
+    axes = as_axes(range(n) if axes is None else axes, n + len(batch_shape))
+    if len(axes) != n:
+        raise ValueError(f"expected {n} axes for partitions of {n}, got {len(axes)}")
+
+    dtype = np.result_type(np.float64, *(block.dtype for block in arrays.values()))
+    batch = prod(batch_shape)
+    core = _backend.core if dtype in (np.dtype(np.float64), np.dtype(np.complex128)) else None
+    psi = np.zeros((d**n, batch), dtype=dtype)
+    for lam, block in arrays.items():
+        rows, cols, starts, moves, v0 = _packed_layout(lam, d)
+        block = block.reshape(block.shape[:2] + (batch,))
+        if core is not None:
+            contiguous = np.ascontiguousarray(block, dtype=dtype)
+            packed = core.schur_apply_inverse(v0, moves, *_tableau_walk(lam), starts, contiguous)
+        else:
+            packed = np.zeros((len(rows), batch), dtype=dtype)
+            for a, v in _packed_isometries(lam, d):
+                packed += v[:, None] * block[:, a][cols]
+        # the rows of one column are distinct, so each column can be added with plain indexing
+        for first, last in pairwise([*starts.tolist(), len(rows)]):
+            psi[rows[first:last]] += packed[first:last]
+    return np.ascontiguousarray(np.moveaxis(psi.reshape((d,) * n + batch_shape), range(n), axes))
+
+
+def gl_irrep(lam: tuple[int, ...], g: np.ndarray) -> np.ndarray:
+    r"""The matrix $q_\lambda(g)$ of the irreducible representation $V_\lambda^d$ of $GL_d$.
+
+    The counterpart of [`young_orthogonal`][schur_weyl.young_orthonormal.young_orthogonal] on the
+    other side of the duality, in the basis of the Schur transform: row and column s belong to
+    semi_standard_young_tableau(lam, d)[s], and
+
+        U g^{otimes n} U^T = (+)_lam  gl_irrep(lam, g) (x) 1_{dim_specht(lam)}
+
+    with U = schur_transform_matrix(d, n).  The entries are homogeneous polynomials of degree
+    n = |lam| in those of g, so g need not be invertible.  q_lam(g h) = q_lam(g) q_lam(h),
+    q_lam(g^dagger) = q_lam(g)^dagger (so q_lam(g) is unitary when g is), and its trace is the
+    Schur polynomial s_lam at the eigenvalues of g.
+
+    It is computed as V^T g^{otimes n} V from the isometry V of one tableau, with g applied to
+    one tensor factor at a time: this takes d^n dim_weyl(lam, d) numbers, not d^{2n}.
+
+    Args:
+        lam (tuple[int, ...]): The partition
+        g (np.ndarray): A d x d matrix, real or complex
+
+    Returns:
+        np.ndarray: shape (dim_weyl(lam, d), dim_weyl(lam, d)), which is (0, 0) if lam has more
+            than d rows
+
+    Examples:
+        >>> import numpy as np
+        >>> g = np.array([[1.0, 2.0], [3.0, 4.0]])
+        >>> gl_irrep((1,), g)                     # the defining representation
+        array([[1., 2.],
+               [3., 4.]])
+        >>> np.round(gl_irrep((1, 1), g), 12)     # the determinant
+        array([[-2.]])
+    """
+    lam, g = as_partition(lam), np.asarray(g)
+    if g.ndim != 2 or g.shape[0] != g.shape[1] or not g.size:
+        raise ValueError(f"expected a square matrix g, got shape {g.shape}")
+    d, n = g.shape[0], sum(lam)
+    dtype = np.result_type(g.dtype, np.float64)
+    if len(lam) > d:
+        return np.zeros((0, 0), dtype=dtype)
+    rows, cols, starts, _, v0 = _packed_layout(lam, d)
+    columns = len(starts)
+    image = np.zeros((d**n, columns), dtype=dtype)
+    image[rows, cols] = v0
+    for i in range(n):  # g on factor i
+        image = g @ image.reshape(d**i, d, d ** (n - 1 - i) * columns)
+    image = image.reshape(d**n, columns)
+    return np.add.reduceat(v0[:, None] * image[rows], starts, axis=0)

@@ -21,6 +21,7 @@ Examples:
 from functools import lru_cache
 
 from . import _backend
+from ._validation import as_int, as_multiset, as_partition
 from .young_diagrams import partitions
 
 # ------------------------------------------------------------- border strips
@@ -38,6 +39,11 @@ def border_strips(lam: tuple[int, ...], k: int):
     beta_i by beta_i - k.  The height of the strip is the number of beta
     values jumped over.
     """
+    return _border_strips(as_partition(lam), as_int(k, "k", 1))
+
+
+def _border_strips(lam: tuple[int, ...], k: int):
+    """border_strips, for arguments known to be valid."""
     L = len(lam)
     if L == 0:
         return
@@ -65,7 +71,7 @@ def _character(lam: tuple[int, ...], mu: tuple[int, ...]) -> int:
     k = mu[0]
     rest = mu[1:]
     total = 0
-    for new_lam, height in border_strips(lam, k):
+    for new_lam, height in _border_strips(lam, k):
         total += (-1) ** height * _character(new_lam, rest)
     return total
 
@@ -86,7 +92,7 @@ def character(lam: tuple[int, ...], cycle_type: tuple[int, ...]) -> int:
         >>> character((2, 1), (2, 1))
         0
     """
-    cycle_type = tuple(sorted((x for x in cycle_type if x > 0), reverse=True))
+    lam, cycle_type = as_partition(lam), as_multiset(cycle_type)
     if sum(lam) != sum(cycle_type):
         raise ValueError(f"size mismatch: |{lam}| != |{cycle_type}|")
     return _character(lam, cycle_type)
@@ -110,5 +116,5 @@ def character_table(n: int):
     core = _backend.core
     if core is not None and type(n) is int and 0 <= n <= core.MAX_CHARACTER_N:
         return ps, ps, core.character_table(n).tolist()
-    table = [[character(lam, mu) for mu in ps] for lam in ps]
+    table = [[_character(lam, mu) for mu in ps] for lam in ps]
     return ps, ps, table

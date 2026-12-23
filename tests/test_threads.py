@@ -17,6 +17,7 @@ import schur_weyl
 from schur_weyl import (
     _backend,
     apply_isotypic_proj,
+    apply_inverse_schur_transform,
     apply_schur_transform,
     get_num_threads,
     set_num_threads,
@@ -109,6 +110,13 @@ def test_schur_transform_identical_across_threads(batch):
     tensor = _rng().normal(size=(2,) * 14 + batch)
     assert _identical_across_threads(lambda: apply_schur_transform(tensor, axes=tuple(range(14))))
     assert _identical_across_threads(lambda: _schur_transform_dense.__wrapped__(3, 7))
+
+
+@compiled
+@pytest.mark.parametrize("d, n, batch", [(2, 14, ()), (3, 8, ()), (2, 11, (5,))])
+def test_inverse_schur_transform_identical_across_threads(d, n, batch):
+    blocks = apply_schur_transform(_rng().normal(size=(d,) * n + batch), axes=tuple(range(n)))
+    assert _identical_across_threads(lambda: apply_inverse_schur_transform(blocks, d))
 
 
 @compiled

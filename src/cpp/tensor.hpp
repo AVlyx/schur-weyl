@@ -63,6 +63,13 @@ template <class T>
 void schur_apply(const PackedIsometries& isometries, const TableauWalk& walk, const int64_t* starts,
                  size_t num_columns, size_t f, const T* psi, size_t batch, T* out);
 
+// The transpose of schur_apply: out[e, b] = sum_a V_{T_a}[e] * blocks[s, a, b], with s the column
+// holding entry e: blocks is (num_columns, f, batch) and out is (entries, batch). The moves must
+// keep every entry in its column, as those of the Schur transform do.
+template <class T>
+void schur_apply_inverse(const PackedIsometries& isometries, const TableauWalk& walk, const int64_t* starts,
+                         size_t num_columns, size_t f, const T* blocks, size_t batch, T* out);
+
 // out[a, rows[e], cols[e]] = V_{T_a}[e]: out is (f, dimension, num_columns), zero elsewhere.
 void schur_dense(const PackedIsometries& isometries, const TableauWalk& walk, const int64_t* rows,
                  const int64_t* cols, size_t f, size_t dimension, size_t num_columns, double* out);

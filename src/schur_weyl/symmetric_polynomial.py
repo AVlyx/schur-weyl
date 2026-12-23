@@ -44,10 +44,10 @@ from typing import Any
 
 import numpy as np
 
+from ._validation import as_factor_axes, as_int, as_partition
 from .dimensions import dim_specht
 from .isotypic import apply_isotypic_proj, isotypic_proj
 from .symmetric_functions import (
-    _as_partition,
     complete_in_schur_basis,
     elementary_in_schur_basis,
     littlewood_richardson,
@@ -55,7 +55,7 @@ from .symmetric_functions import (
     power_sum_in_schur_basis,
     schur_polynomials,
 )
-from .young_diagrams import addable_corners
+from .young_diagrams import _addable_corners
 
 Partition = tuple[int, ...]
 Coefficients = Mapping[tuple[int, ...], Any]
@@ -97,7 +97,7 @@ class SymmetricPolynomial:
     def __init__(self, coefficients: Coefficients | None = None):
         merged: dict[Partition, Any] = {}
         for lam, c in (coefficients or {}).items():
-            lam = _as_partition(lam)
+            lam = as_partition(lam)
             merged[lam] = merged.get(lam, 0) + c
         self._coefficients = {lam: merged[lam] for lam in sorted(merged, key=_order) if merged[lam] != 0}
 
@@ -120,7 +120,7 @@ class SymmetricPolynomial:
             >>> SymmetricPolynomial.from_monomials({(2,): 1})      # sum_i x_i^2
             SymmetricPolynomial({(2,): 1, (1, 1): -1})
         """
-        return cls(_expand({_as_partition(mu): a for mu, a in coefficients.items()}, monomial_in_schur_basis))
+        return cls(_expand({as_partition(mu): a for mu, a in coefficients.items()}, monomial_in_schur_basis))
 
     @classmethod
     def from_power_sums(cls, coefficients: Coefficients) -> "SymmetricPolynomial":
@@ -221,7 +221,7 @@ class SymmetricPolynomial:
             >>> SymmetricPolynomial({(): 1, (2,): -1, (1, 1): 1}).homogenize()
             SymmetricPolynomial({(1, 1): 2})
         """
-        m = self.degree if degree is None else degree
+        m = self.degree if degree is None else as_int(degree, "degree", 0)
         if m < self.degree:
             raise ValueError(f"cannot homogenize a polynomial of degree {self.degree} to degree {m}")
         out: dict[Partition, Any] = {}
@@ -230,7 +230,7 @@ class SymmetricPolynomial:
             for _ in range(m - sum(lam)):
                 grown: dict[Partition, Any] = {}
                 for mu, a in terms.items():
-                    for row, _ in addable_corners(mu):
+                    for row, _ in _addable_corners(mu):
                         nu = list(mu) + [0]
                         nu[row] += 1
                         nu = tuple(x for x in nu if x)
@@ -263,7 +263,8 @@ class SymmetricPolynomial:
             >>> round(float(np.trace(O @ np.kron(rho, rho))), 12)    # s_(1,1) = det(rho)
             0.1875
         """
-        n = self.degree if copies is None else copies
+        d = as_int(d, "d", 1)
+        n = self.degree if copies is None else as_int(copies, "copies", 0)
         if n < self.degree:
             raise ValueError(f"a polynomial of degree {self.degree} needs at least {self.degree} copies")
         out = np.zeros((d**n, d**n), dtype=self._dtype())
@@ -297,7 +298,7 @@ class SymmetricPolynomial:
             True
         """
         tensor = np.asarray(tensor)
-        axes = tuple(range(self.degree)) if axes is None else tuple(a % tensor.ndim for a in axes)
+        axes = as_factor_axes(range(self.degree) if axes is None else axes, tensor.shape)
         if len(axes) < self.degree:
             raise ValueError(f"a polynomial of degree {self.degree} needs at least {self.degree} axes, got {axes}")
         d = tensor.shape[axes[0]] if axes else 1

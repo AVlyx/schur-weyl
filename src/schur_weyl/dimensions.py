@@ -25,7 +25,8 @@ Examples:
 """
 
 from math import factorial
-from .young_diagrams import cells, hook_lenght
+from ._validation import as_int, as_partition
+from .young_diagrams import _hook_length, cells
 
 
 def dim_specht(lam: tuple[int, ...]) -> int:
@@ -45,10 +46,11 @@ def dim_specht(lam: tuple[int, ...]) -> int:
         >>> dim_specht((3, 2, 1))
         16
     """
+    lam = as_partition(lam)
     n = sum(lam)
     hooks = 1
     for i, j in cells(lam):
-        hooks *= hook_lenght(lam, i, j)
+        hooks *= _hook_length(lam, i, j)
     return factorial(n) // hooks
 
 
@@ -73,9 +75,10 @@ def dim_weyl(lam: tuple[int, ...], d: int) -> int:
         >>> dim_weyl((2,), 3)
         6
     """
+    lam, d = as_partition(lam), as_int(d, "d", 0)
     numerator = 1
     denominator = 1
     for i, j in cells(lam):
         numerator *= d + j - i
-        denominator *= hook_lenght(lam, i, j)
+        denominator *= _hook_length(lam, i, j)
     return numerator // denominator

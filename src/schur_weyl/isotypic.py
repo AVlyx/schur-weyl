@@ -50,16 +50,17 @@ import numpy as np
 from numpy.polynomial import polynomial
 
 from . import _backend
-from .character import character
+from ._validation import as_factor_axes, as_int, as_partition
+from .character import _character
 from .dimensions import dim_specht
-from .symmetric_group import all_permutations_by_cycle_type, permutation_inverse
-from .young_diagrams import addable_corners, is_in_partition
+from .symmetric_group import _inverse, all_permutations_by_cycle_type
+from .young_diagrams import _addable_corners
 
 
 def _perm_index_map(sigma, d):
     n = len(sigma)
     idx = np.arange(d**n).reshape((d,) * n)
-    return np.transpose(idx, axes=permutation_inverse(sigma)).reshape(-1)
+    return np.transpose(idx, axes=_inverse(sigma)).reshape(-1)
 
 
 def isotypic_proj(lam: tuple[int, ...], d: int) -> np.ndarray:
@@ -72,7 +73,7 @@ def isotypic_proj(lam: tuple[int, ...], d: int) -> np.ndarray:
     Returns:
         np.ndarray: The projector
     """
-    lam = tuple(part for part in lam if part)
+    lam, d = as_partition(lam), as_int(d, "d", 1)
     k = sum(lam)
     dimension = d**k
     if _use_jucys_murphy(lam):
@@ -84,7 +85,7 @@ def isotypic_proj(lam: tuple[int, ...], d: int) -> np.ndarray:
     proj = np.zeros((dimension, dimension), dtype=np.int64)
 
     for cycle, perms in all_permutations_by_cycle_type(k).items():
-        char = character(lam, cycle)
+        char = _character(lam, cycle)
         if char == 0:
             continue
         for perm in perms:
@@ -94,7 +95,7 @@ def isotypic_proj(lam: tuple[int, ...], d: int) -> np.ndarray:
 
 
 def _axes_transpose(ndim: int, axes: tuple[int, ...], sigma: tuple[int, ...]) -> tuple[int, ...]:
-    inv = permutation_inverse(sigma)
+    inv = _inverse(sigma)
     perm = list(range(ndim))
     for i, axis in enumerate(axes):
         perm[axis] = axes[inv[i]]
@@ -119,19 +120,14 @@ def apply_isotypic_proj(tensor: np.ndarray, lam: tuple[int, ...], axes: tuple[in
         >>> bool(np.allclose(apply_isotypic_proj(p, (2, 1)), p))
         True
     """
-    lam = tuple(part for part in lam if part)
+    tensor = np.asarray(tensor)
+    lam = as_partition(lam)
     k = sum(lam)
-    if not k:
-        return tensor
-    if axes is None:
-        axes = tuple(range(k))
-    axes = tuple(a % tensor.ndim for a in axes)
+    axes = as_factor_axes(range(k) if axes is None else axes, tensor.shape)
     if len(axes) != k:
         raise ValueError(f"expected {k} axes for lam={lam}, got {len(axes)}")
-    if len(set(axes)) != k:
-        raise ValueError(f"axes must be distinct, got {axes}")
-    if len({tensor.shape[a] for a in axes}) != 1:
-        raise ValueError(f"axes must have equal length, got {[tensor.shape[a] for a in axes]}")
+    if not k:
+        return tensor
 
     dtype = np.result_type(tensor.dtype, np.float64)
     if _use_jucys_murphy(lam):
@@ -146,7 +142,7 @@ def _class_sum_isotypic(tensor: np.ndarray, lam: tuple[int, ...], axes: tuple[in
     k = sum(lam)
     out = np.zeros(tensor.shape, dtype=dtype)
     for cycle, perms in all_permutations_by_cycle_type(k).items():
-        char = character(lam, cycle)
+        char = _character(lam, cycle)
         if char == 0:
             continue
         acc = np.zeros_like(out)
@@ -182,11 +178,11 @@ def _jucys_murphy_plan(lam: tuple[int, ...]):
         level = []
         following: dict[tuple[int, ...], None] = {}
         for mu in shapes:
-            corners = list(addable_corners(mu))
+            corners = list(_addable_corners(mu))
             contents = [j - i for i, j in corners]
             children = []
             for i, j in corners:
-                if not is_in_partition(lam, i, j):
+                if not (i < len(lam) and j < lam[i]):
                     continue
                 others = [c for c in contents if c != j - i]
                 coefficients = polynomial.polyfromroots(others) / prod(j - i - c for c in others)

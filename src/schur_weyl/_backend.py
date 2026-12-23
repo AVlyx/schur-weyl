@@ -111,8 +111,8 @@ def core_partition(lam: Any) -> tuple[int, ...] | None:
     """lam as a tuple the compiled kernels accept, or None if they should not get it.
 
     The kernels take partitions with positive, weakly decreasing parts that fit in a C int.
-    Anything else (zero parts, unsorted parts, non-int entries) goes to the Python code, which
-    keeps its own behaviour for such input.
+    The public functions put partitions in that form or reject them (see `_validation`), so
+    in practice only parts too large for a C int go to the Python code.
     """
     try:
         parts = tuple(lam)

@@ -128,7 +128,7 @@ def test_tableaux_reject_non_partitions():
 
 
 def test_public_functions_route_odd_input_to_python():
-    # Input the kernels do not take keeps the Python behaviour instead of raising.
+    # The kernels only take partitions in normal form with parts that fit in a C int.
     assert _backend.core_partition((2, 1)) == (2, 1)
     assert _backend.core_partition([3, 3, 1]) == (3, 3, 1)
     for odd in [(2, 0), (1, 2), (2.0, 1), (True,), 5, (2**31,)]:

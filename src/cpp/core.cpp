@@ -188,6 +188,27 @@ void bind_tensor_kernels(nb::module_& m) {
         },
         "v0"_a, "moves"_a, "index"_a, "depth"_a, "k"_a, "r"_a, "starts"_a, "f"_a, "psi"_a,
         "The Schur transform blocks [s, a, b] of the packed psi, for one lam.");
+
+    m.def(
+        "schur_apply_inverse",
+        [](In<double> v0, In<int64_t> moves, In<int64_t> index, In<int64_t> depth, In<int64_t> k,
+           In<double> r, In<int64_t> starts, In<T> blocks) {
+            const sw::PackedIsometries isometries = packed_isometries(v0, moves);
+            const sw::TableauWalk walk = tableau_walk(index, depth, k, r);
+            require(starts, 1, "starts");
+            require(blocks, 3, "blocks");
+            const size_t columns = starts.shape(0), f = blocks.shape(1), batch = blocks.shape(2);
+            if (blocks.shape(0) != columns) throw std::invalid_argument("blocks needs one row per column");
+            std::vector<T> out(isometries.entries * batch);
+            {
+                nb::gil_scoped_release release;
+                sw::schur_apply_inverse<T>(isometries, walk, starts.data(), columns, f, blocks.data(), batch,
+                                           out.data());
+            }
+            return to_array(std::move(out), {isometries.entries, batch});
+        },
+        "v0"_a, "moves"_a, "index"_a, "depth"_a, "k"_a, "r"_a, "starts"_a, "blocks"_a,
+        "The packed tensor [e, b] of the Schur transform blocks [s, a, b], for one lam.");
 }
 
 nb::object square_array(std::optional<sw::SquareMatrix> matrix) {

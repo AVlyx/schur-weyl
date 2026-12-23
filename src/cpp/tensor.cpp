@@ -193,6 +193,15 @@ void check_walk(const PackedIsometries& isometries, const TableauWalk& walk, siz
     }
 }
 
+void check_starts(const int64_t* starts, size_t num_columns, size_t entries) {
+    for (size_t s = 0; s < num_columns; ++s) {
+        const int64_t end = s + 1 < num_columns ? starts[s + 1] : static_cast<int64_t>(entries);
+        if (starts[s] < 0 || starts[s] > end || static_cast<size_t>(end) > entries) {
+            throw std::invalid_argument("column starts out of range");
+        }
+    }
+}
+
 // V of node i, from the vector of its parent, into path[depth[i]].
 void step_isometry(const PackedIsometries& isometries, const TableauWalk& walk, size_t i,
                    std::vector<std::vector<double>>& path) {
@@ -258,12 +267,7 @@ void schur_apply(const PackedIsometries& isometries, const TableauWalk& walk, co
                  size_t num_columns, size_t f, const T* psi, size_t batch, T* out) {
     check_walk(isometries, walk, f);
     const size_t entries = isometries.entries;
-    for (size_t s = 0; s < num_columns; ++s) {
-        const int64_t end = s + 1 < num_columns ? starts[s + 1] : static_cast<int64_t>(entries);
-        if (starts[s] < 0 || starts[s] > end || static_cast<size_t>(end) > entries) {
-            throw std::invalid_argument("column starts out of range");
-        }
-    }
+    check_starts(starts, num_columns, entries);
     walk_isometries(isometries, walk, [&](size_t a, const double* v) {
         for (size_t s = 0; s < num_columns; ++s) {
             const size_t end = s + 1 < num_columns ? static_cast<size_t>(starts[s + 1]) : entries;
@@ -279,6 +283,68 @@ void schur_apply(const PackedIsometries& isometries, const TableauWalk& walk, co
                 const double x = v[e];
                 const T* row = psi + e * batch;
                 for (size_t b = 0; b < batch; ++b) target[b] += x * row[b];
+            }
+        }
+    });
+}
+
+template <class T>
+void schur_apply_inverse(const PackedIsometries& isometries, const TableauWalk& walk, const int64_t* starts,
+                         size_t num_columns, size_t f, const T* blocks, size_t batch, T* out) {
+    check_walk(isometries, walk, f);
+    const size_t entries = isometries.entries;
+    check_starts(starts, num_columns, entries);
+    const auto end_of = [&](size_t s) {
+        return s + 1 < num_columns ? static_cast<size_t>(starts[s + 1]) : entries;
+    };
+    for (size_t k = 0; k < isometries.num_moves; ++k) {
+        const int64_t* move = isometries.moves + k * entries;
+        for (size_t s = 0; s < num_columns; ++s) {
+            const int64_t begin = starts[s], end = static_cast<int64_t>(end_of(s));
+            for (int64_t e = begin; e < end; ++e) {
+                if (move[e] < begin || move[e] >= end) throw std::invalid_argument("move leaves its column");
+            }
+        }
+    }
+    std::fill(out, out + entries * batch, T(0));
+    if (batch == 0 || num_columns == 0) return;
+
+    // Every tableau adds to every entry, so threads cannot split the walk without changing the
+    // order of the sums. The moves stay inside a column, though, so the walk can be done for one
+    // column at a time, and threads split the columns.
+    const size_t column_work = std::max<size_t>(1, entries * walk.nodes * batch / num_columns);
+    const size_t min_columns = std::max<size_t>(1, 4 * kMinChunkElements / column_work);
+    parallel_for(num_columns, min_columns, [&](size_t first_column, size_t last_column) {
+        std::vector<std::vector<double>> path;
+        for (size_t s = first_column; s < last_column; ++s) {
+            const size_t begin = static_cast<size_t>(starts[s]), length = end_of(s) - begin;
+            T* target = out + begin * batch;
+            for (size_t i = 0; i < walk.nodes; ++i) {
+                const size_t depth = static_cast<size_t>(walk.depth[i]);
+                if (path.size() <= depth) path.resize(depth + 1);
+                if (path[depth].size() < length) path[depth].resize(length);
+                double* v = path[depth].data();
+                if (depth == 0) {
+                    std::copy(isometries.v0 + begin, isometries.v0 + begin + length, v);
+                } else {
+                    const double* parent = path[depth - 1].data();
+                    const int64_t* move = isometries.moves + static_cast<size_t>(walk.k[i] - 1) * entries + begin;
+                    const double r = walk.r[i];
+                    const double norm = std::sqrt(1.0 - r * r);
+                    const int64_t offset = static_cast<int64_t>(begin);
+                    for (size_t e = 0; e < length; ++e) v[e] = (parent[move[e] - offset] - r * parent[e]) / norm;
+                }
+                const T* row = blocks + (s * f + static_cast<size_t>(walk.index[i])) * batch;
+                if (batch == 1) {
+                    const T value = *row;
+                    for (size_t e = 0; e < length; ++e) target[e] += v[e] * value;
+                    continue;
+                }
+                for (size_t e = 0; e < length; ++e) {
+                    const double x = v[e];
+                    T* sums = target + e * batch;
+                    for (size_t b = 0; b < batch; ++b) sums[b] += x * row[b];
+                }
             }
         }
     });
@@ -315,5 +381,9 @@ template void schur_apply<double>(const PackedIsometries&, const TableauWalk&, c
                                   size_t, const double*, size_t, double*);
 template void schur_apply<Complex>(const PackedIsometries&, const TableauWalk&, const int64_t*, size_t,
                                    size_t, const Complex*, size_t, Complex*);
+template void schur_apply_inverse<double>(const PackedIsometries&, const TableauWalk&, const int64_t*, size_t,
+                                          size_t, const double*, size_t, double*);
+template void schur_apply_inverse<Complex>(const PackedIsometries&, const TableauWalk&, const int64_t*, size_t,
+                                           size_t, const Complex*, size_t, Complex*);
 
 }  // namespace sw

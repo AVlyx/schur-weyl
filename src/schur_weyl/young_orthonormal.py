@@ -15,6 +15,7 @@ from functools import lru_cache
 import numpy as np
 
 from . import _backend
+from ._validation import as_int, as_partition, as_permutation
 from .dimensions import dim_specht
 from .tableaux import standard_young_tableaux
 
@@ -23,7 +24,7 @@ from .tableaux import standard_young_tableaux
 
 @lru_cache(maxsize=None)
 def syt_basis(lam: tuple[int, ...]) -> tuple[tuple[tuple[int, ...], ...], ...]:
-    lam = tuple(x for x in lam if x > 0)
+    lam = as_partition(lam)
     return tuple(standard_young_tableaux(lam))
 
 
@@ -143,7 +144,7 @@ def young_orthogonal_generator(lam, k):
     if they share a column it is -1 (eigenvalue -1).  In both cases s_k T is
     not standard and the off-diagonal term vanishes on its own.
     """
-    lam = tuple(x for x in lam if x > 0)
+    lam = as_partition(lam)
     diag, partner, off = _generator_columns(lam, k)
     M = np.diag(diag)
     M[partner, np.arange(len(diag))] += off
@@ -173,8 +174,8 @@ def young_orthogonal(lam: tuple[int, ...], sigma: tuple[int, ...]):
     using their sparsity: each product costs O(f^2) instead of O(f^3).  The compiled kernel
     pushes blocks of rows through all the generators while they are in cache.
     """
-    lam = tuple(x for x in lam if x > 0)
-    steps = _adjacent_factorization(sigma)
+    lam = as_partition(lam)
+    steps = _adjacent_factorization(as_permutation(sigma, sum(lam)))
     core = _backend.core
     if core is not None:
         diag, off, partner = _generator_stack(lam)
@@ -199,6 +200,11 @@ def young_orthogonal(lam: tuple[int, ...], sigma: tuple[int, ...]):
 # --------------------------------------------------------- Jucys-Murphy
 
 
+def _check_entry(k, n):
+    if as_int(k, "k", 1) > n:
+        raise ValueError(f"X_k needs 1 <= k <= n = {n}, got k = {k}")
+
+
 def jucys_murphy(lam: tuple[int, ...], k: int):
     """rho^lam(X_k) with X_k = sum_{i<k} (i k), 1-indexed:  X_k = sum over the
     transpositions swapping entries i and k for i = 1..k-1.
@@ -206,8 +212,9 @@ def jucys_murphy(lam: tuple[int, ...], k: int):
     In Young's orthogonal basis this is DIAGONAL, with the entry for tableau T
     equal to the content of the box holding k.
     """
-    lam = tuple(x for x in lam if x > 0)
+    lam = as_partition(lam)
     n = sum(lam)
+    _check_entry(k, n)
     f = dim_specht(lam)
     total = np.zeros((f, f))
     for i in range(1, k):
@@ -221,7 +228,8 @@ def jucys_murphy(lam: tuple[int, ...], k: int):
 def jucys_murphy_contents(lam, k):
     """The predicted diagonal of jucys_murphy(lam, k): content of the box
     holding the entry k, one value per standard tableau."""
-    lam = tuple(x for x in lam if x > 0)
+    lam = as_partition(lam)
+    _check_entry(k, sum(lam))
     out = []
     for T in syt_basis(lam):
         i, j = _positions(T)[k]

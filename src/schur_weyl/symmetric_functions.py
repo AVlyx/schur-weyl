@@ -19,34 +19,19 @@ pairs `(coefficient, nu)`, with the partitions `nu` in the order of `partitions`
 from collections import Counter
 from collections.abc import Iterable
 from functools import lru_cache
-from itertools import pairwise, product
+from itertools import product
 from typing import Any
 
 import numpy as np
 from numpy.typing import ArrayLike
 
+from ._validation import as_multiset, as_partition
 from .character import character_table
 from .tableaux import inverse_kostka_matrix, kostka_matrix
-from .young_diagrams import partition_conjugate, partitions, removable_corners
+from .young_diagrams import _removable_corners, partition_conjugate, partitions
 
 # Pairs (point chunk x strip pairs) evaluated at once by schur_polynomials, to bound memory.
 _EVALUATION_BLOCK = 1 << 22
-
-
-def _as_partition(lam: Iterable[int]) -> tuple[int, ...]:
-    """lam as a tuple without zero parts, or ValueError if it is not a partition."""
-    parts = tuple(int(x) for x in lam)
-    if any(x < 0 for x in parts) or any(a < b for a, b in pairwise(parts)):
-        raise ValueError(f"{tuple(lam)} is not a partition: expected non-increasing non-negative integers")
-    return tuple(x for x in parts if x)
-
-
-def _as_multiset(mu: Iterable[int]) -> tuple[int, ...]:
-    """The parts of mu as a partition: sorted, without zeros. For products of p, e or h, whose order does not matter."""
-    parts = [int(x) for x in mu]
-    if any(x < 0 for x in parts):
-        raise ValueError(f"{tuple(mu)} has negative parts")
-    return tuple(sorted((x for x in parts if x), reverse=True))
 
 
 def schur_polynomial(lam: tuple[int, ...], xs: ArrayLike) -> float | complex:
@@ -99,7 +84,7 @@ def schur_polynomials(lams: Iterable[Iterable[int]], xs: ArrayLike) -> np.ndarra
         array([[3., 6.],
                [2., 2.]])
     """
-    lams = [_as_partition(lam) for lam in lams]
+    lams = [as_partition(lam) for lam in lams]
     points = np.asarray(xs)
     if points.ndim == 0:
         raise ValueError("xs must have at least one axis: the variables")
@@ -151,7 +136,7 @@ def _branching_plan(targets: tuple[tuple[int, ...], ...], num_vars: int):
         if lam in closure:
             continue
         closure.add(lam)
-        for row, _ in removable_corners(lam):
+        for row, _ in _removable_corners(lam):
             child = list(lam)
             child[row] -= 1
             stack.append(tuple(x for x in child if x))
@@ -237,7 +222,7 @@ def power_sum(mu: tuple[int, ...], xs: Iterable[Any]) -> float:
         1
     """
     result = 1
-    for part in mu:
+    for part in as_multiset(mu):
         result *= sum(xj**part for xj in xs)
     return result
 
@@ -265,7 +250,7 @@ def monomial_symmetric(mu: tuple[int, ...], xs: Iterable[Any]) -> float:
         >>> monomial_symmetric((), [2, 3])
         1
     """
-    counts = Counter(mu)
+    counts = Counter(as_multiset(mu))
     parts = list(counts)
     # remaining multiplicity of each distinct part -> accumulated value
     state: dict[tuple[int, ...], float] = {tuple(counts[p] for p in parts): 1}
@@ -300,8 +285,9 @@ def monomial_in_schur_basis(mu: tuple[int, ...]) -> list[tuple[int, tuple[int, .
         >>> monomial_in_schur_basis((3,))
         [(1, (3,)), (-1, (2, 1)), (1, (1, 1, 1))]
     """
+    mu = as_partition(mu)
     ps, table = inverse_kostka_matrix(sum(mu))
-    row = table[ps.index(tuple(mu))]
+    row = table[ps.index(mu)]
     return [(c, nu) for c, nu in zip(row, ps) if c]
 
 
@@ -322,7 +308,7 @@ def power_sum_in_schur_basis(mu: tuple[int, ...]) -> list[tuple[int, tuple[int, 
         >>> power_sum_in_schur_basis((1, 1))        # p_1^2 = s_(2) + s_(1,1)
         [(1, (2,)), (1, (1, 1))]
     """
-    mu = _as_multiset(mu)
+    mu = as_multiset(mu)
     rows, cols, table = character_table(sum(mu))
     column = cols.index(mu)
     return [(row[column], lam) for row, lam in zip(table, rows) if row[column]]
@@ -337,7 +323,7 @@ def complete_in_schur_basis(mu: tuple[int, ...]) -> list[tuple[int, tuple[int, .
         >>> complete_in_schur_basis((2, 1))
         [(1, (3,)), (1, (2, 1))]
     """
-    mu = _as_multiset(mu)
+    mu = as_multiset(mu)
     ps, table = kostka_matrix(sum(mu))
     column = ps.index(mu)
     return [(row[column], lam) for row, lam in zip(table, ps) if row[column]]
@@ -354,7 +340,7 @@ def elementary_in_schur_basis(mu: tuple[int, ...]) -> list[tuple[int, tuple[int,
         >>> elementary_in_schur_basis((2, 1))
         [(1, (2, 1)), (1, (1, 1, 1))]
     """
-    mu = _as_multiset(mu)
+    mu = as_multiset(mu)
     ps, table = kostka_matrix(sum(mu))
     index = {lam: a for a, lam in enumerate(ps)}
     column = ps.index(mu)
@@ -389,7 +375,7 @@ def littlewood_richardson(lam: tuple[int, ...], mu: tuple[int, ...]) -> list[tup
         >>> littlewood_richardson((2, 1), (2, 1))
         [(1, (4, 2)), (1, (4, 1, 1)), (1, (3, 3)), (2, (3, 2, 1)), (1, (3, 1, 1, 1)), (1, (2, 2, 2)), (1, (2, 2, 1, 1))]
     """
-    return list(_littlewood_richardson(_as_partition(lam), _as_partition(mu)))
+    return list(_littlewood_richardson(as_partition(lam), as_partition(mu)))
 
 
 def littlewood_richardson_coefficient(lam: tuple[int, ...], mu: tuple[int, ...], nu: tuple[int, ...]) -> int:
@@ -403,8 +389,8 @@ def littlewood_richardson_coefficient(lam: tuple[int, ...], mu: tuple[int, ...],
         >>> littlewood_richardson_coefficient((2, 1), (2, 1), (6,))
         0
     """
-    nu = _as_partition(nu)
-    lam, mu = _as_partition(lam), _as_partition(mu)
+    nu = as_partition(nu)
+    lam, mu = as_partition(lam), as_partition(mu)
     if sum(nu) != sum(lam) + sum(mu):
         return 0
     return {shape: c for c, shape in _littlewood_richardson(lam, mu)}.get(nu, 0)

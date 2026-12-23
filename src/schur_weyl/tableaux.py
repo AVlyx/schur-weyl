@@ -29,7 +29,8 @@ from typing import Generator
 import numpy as np
 
 from . import _backend
-from .young_diagrams import partitions, removable_corners
+from ._validation import as_composition, as_int, as_partition
+from .young_diagrams import _removable_corners, partitions
 
 # kostka_matrix(n) has p(n)^2 entries: far past memory long before the compiled kernel's limits.
 _CORE_MAX_KOSTKA_N = 80
@@ -52,6 +53,11 @@ def standard_young_tableaux(lam: tuple[int, ...]) -> Generator[tuple[tuple[int, 
         >>> len(list(standard_young_tableaux((3, 2, 1))))
         16
     """
+    return _standard_young_tableaux(as_partition(lam))
+
+
+def _standard_young_tableaux(lam: tuple[int, ...]) -> Generator[tuple[tuple[int, ...], ...], None, None]:
+    """standard_young_tableaux, for a partition known to be valid."""
     core = _backend.core
     parts = _backend.core_partition(lam) if core is not None else None
     if core is not None and parts is not None:
@@ -73,7 +79,7 @@ def _standard_young_tableaux_python(lam: tuple[int, ...]) -> Generator[tuple[tup
         if len(small_lam) == 1 and small_lam[0] == 1:
             yield tuple(tuple(row) for row in ret)
             return
-        for i, j in removable_corners(tuple(small_lam)):
+        for i, j in _removable_corners(tuple(small_lam)):
             if j == 0:
                 small_lam.pop(i)
                 ret[i][j] = d
@@ -102,6 +108,11 @@ def semi_standard_young_tableau(lam: tuple[int, ...], d: int) -> Generator[tuple
         >>> list(semi_standard_young_tableau((2, 1), 3))
         [((1, 1), (2,)), ((1, 2), (2,)), ((1, 3), (2,)), ((1, 1), (3,)), ((1, 2), (3,)), ((1, 3), (3,)), ((2, 2), (3,)), ((2, 3), (3,))]
     """
+    return _semi_standard_young_tableau(as_partition(lam), as_int(d, "d", 0))
+
+
+def _semi_standard_young_tableau(lam: tuple[int, ...], d: int) -> Generator[tuple[tuple[int, ...], ...], None, None]:
+    """semi_standard_young_tableau, for arguments known to be valid."""
     core = _backend.core
     parts = _backend.core_partition(lam) if core is not None else None
     if core is not None and parts is not None and type(d) is int and abs(d) < 2**31:
@@ -153,6 +164,11 @@ def semi_standard_young_tableau_by_content(lam: tuple[int, ...], content: tuple[
         >>> list(semi_standard_young_tableau_by_content((), ()))
         [()]
     """
+    return _semi_standard_young_tableau_by_content(as_partition(lam), as_composition(content))
+
+
+def _semi_standard_young_tableau_by_content(lam: tuple[int, ...], content: tuple[int, ...]) -> Generator[tuple[tuple[int, ...], ...], None, None]:
+    """semi_standard_young_tableau_by_content, for arguments known to be valid."""
     core = _backend.core
     parts = _backend.core_partition(lam) if core is not None else None
     if core is not None and parts is not None and all(type(c) is int and abs(c) < 2**62 for c in content):
@@ -218,16 +234,19 @@ def kostka(lam: tuple[int, ...], mu: tuple[int, ...]) -> int:
         >>> kostka((10, 1, 1, 1, 1, 1, 1, 1), (1,) * 17) == factorial(17) // (17 * factorial(9) * factorial(7))
         True
     """
-    lam, mu = tuple(lam), tuple(mu)
-    while lam and lam[-1] == 0:
-        lam = lam[:-1]
+    return _kostka(as_partition(lam), as_composition(mu))
+
+
+@lru_cache(maxsize=None)
+def _kostka(lam: tuple[int, ...], mu: tuple[int, ...]) -> int:
+    """kostka, for arguments known to be valid."""
     if sum(lam) != sum(mu):
         return 0
     if not mu:
         return 1
     if len(lam) > len(mu):  # the first column needs distinct letters
         return 0
-    return sum(kostka(nu, mu[:-1]) for nu in _remove_horizontal_strips(lam, mu[-1]))
+    return sum(_kostka(nu, mu[:-1]) for nu in _remove_horizontal_strips(lam, mu[-1]))
 
 
 def _remove_horizontal_strips(lam: tuple[int, ...], k: int) -> Generator[tuple[int, ...], None, None]:

@@ -25,7 +25,7 @@ pip install schur-weyl
 
 The package itself only depends on `numpy`. The wheels on PyPI (64-bit Linux, macOS and Windows, CPython 3.10 and later) include a compiled C++ extension for the expensive routines, so installing needs no compiler. Where no wheel fits your platform, pip builds the extension from source, which needs a C++17 compiler: without one the install fails. Every routine also has a pure-Python implementation. It is the reference the extension is tested against, and it handles the inputs the extension does not take (listed below). `schur_weyl.backend()` says whether the extension is loaded, and setting the environment variable `SCHUR_WEYL_PURE_PYTHON=1` before importing runs everything in pure Python instead, which is meant for testing and debugging. Sparse output (`schur_transform(d, n, sparse=True)`, `symmetric_subspace_isometry(d, k, sparse=True)`) additionally needs scipy: `pip install "schur-weyl[sparse]"`.
 
-The extension currently covers partition and tableau enumeration, character tables and the character rows behind Kronecker coefficients (both up to $n = 35$), Kostka matrices with their inverses, Young's orthogonal form, and the tensor work in `apply_isotypic_proj`, `schur_transform` and `apply_schur_transform` (for float64 and complex128 tensors). Everything else runs in pure Python: larger character tables, other dtypes, and partitions given in a non-standard form, such as with zero parts. The combinatorics run 10–200× faster than in pure Python (`kostka_matrix(25)`: 0.19 s instead of 5.4 s), `young_orthogonal` about 16×, `apply_schur_transform` 3–4× and `apply_isotypic_proj` about 2× on large tensors, where memory bandwidth is the limit.
+The extension currently covers partition and tableau enumeration, character tables and the character rows behind Kronecker coefficients (both up to $n = 35$), Kostka matrices with their inverses, Young's orthogonal form, and the tensor work in `apply_isotypic_proj`, `schur_transform`, `apply_schur_transform` and `apply_inverse_schur_transform` (for float64 and complex128 tensors). Everything else runs in pure Python, such as larger character tables and other dtypes. The combinatorics run 10–200× faster than in pure Python (`kostka_matrix(25)`: 0.19 s instead of 5.4 s), `young_orthogonal` about 16×, `apply_schur_transform` 3–4× and `apply_isotypic_proj` about 2× on large tensors, where memory bandwidth is the limit.
 
 The tensor routines and `young_orthogonal` also use several threads on large inputs: by default as many as the machine has, at most 8. `schur_weyl.set_num_threads(n)` changes that (and `get_num_threads()` reads it), as does the environment variable `SCHUR_WEYL_NUM_THREADS` set before importing. The work is split so that every number is computed in the same order whatever the thread count, so the results are identical, not just close. On 8 threads `young_orthogonal` gets another 3× and `apply_schur_transform` 2–3× on large tensors; `apply_isotypic_proj` gains about 1.5×, being limited by memory bandwidth.
 
@@ -57,7 +57,7 @@ pip install -e ".[dev]"
 | [`isotypic`](src/schur_weyl/isotypic.py) | Isotypic projectors $P_\lambda$ acting on $(\mathbb{C}^d)^{\otimes n}$, built from class sums of the permutation action or, beyond small $n$, from Jucys–Murphy elements (polynomial in $n$ instead of $n!$); `apply_isotypic_proj` applies $P_\lambda$ along chosen axes of a tensor without materialising the matrix |
 | [`sw_measure`](src/schur_weyl/sw_measure.py) | The Schur–Weyl measure $\Pr[\lambda] = f^\lambda\, s_\lambda(\mathrm{spec}\,\rho)$ for i.i.d. copies of a state $\rho$ |
 | [`young_orthonormal`](src/schur_weyl/young_orthonormal.py) | Young's orthogonal form: explicit irrep matrices $\rho^\lambda(\sigma)$ indexed by standard tableaux, and the Jucys–Murphy elements |
-| [`schur_transform`](src/schur_weyl/schur_transform.py) | The Schur transform: a real orthogonal $U$ with $U P(\sigma) U^T = \bigoplus_\lambda \mathbb{1} \otimes \rho^\lambda(\sigma)$ in Young's orthogonal form and $U g^{\otimes n} U^T = \bigoplus_\lambda q_\lambda(g) \otimes \mathbb{1}$, also given as one isometry $V_{\lambda,T}$ per standard tableau (dense, or scipy sparse); `apply_schur_transform` computes $U\psi$ without building $U$; `symmetric_subspace_isometry` gives the $\lambda = (k)$ block directly |
+| [`schur_transform`](src/schur_weyl/schur_transform.py) | The Schur transform: a real orthogonal $U$ with $U P(\sigma) U^T = \bigoplus_\lambda \mathbb{1} \otimes \rho^\lambda(\sigma)$ in Young's orthogonal form and $U g^{\otimes n} U^T = \bigoplus_\lambda q_\lambda(g) \otimes \mathbb{1}$, also given as one isometry $V_{\lambda,T}$ per standard tableau (dense, or scipy sparse); `apply_schur_transform` computes $U\psi$ without building $U$, and `apply_inverse_schur_transform` goes back; `gl_irrep` gives the irrep matrices $q_\lambda(g)$ of $GL_d$ in the same basis; `symmetric_subspace_isometry` gives the $\lambda = (k)$ block directly |
 
 ## Usage
 
@@ -68,6 +68,7 @@ from schur_weyl import (
     partitions, dim_specht, dim_weyl, kostka,
     kronecker_coefficient, isotypic_proj, apply_isotypic_proj,
     schur_weyl_measure, littlewood_richardson, SymmetricPolynomial,
+    apply_schur_transform, apply_inverse_schur_transform, gl_irrep,
 )
 from schur_weyl.character import character
 
@@ -109,6 +110,13 @@ S_L = SymmetricPolynomial.from_power_sums({(): 1, (2,): -1})   # 1 - tr(rho^2)
 S_L.coefficients                      # -> {(): 1, (2,): -1, (1, 1): 1}
 S_L([0.5, 0.5])                       # -> 0.5
 O = S_L.observable(d=2)               # tr(O rho^(x2)) = 1 - tr(rho^2) for every qubit state rho
+
+# the Schur transform: to the blocks, act on them, and back
+psi = np.random.default_rng(0).normal(size=(2, 2, 2))
+g = np.array([[1.0, 2.0], [3.0, 4.0]])
+blocks = apply_schur_transform(psi)                                # {(3,): 4 x 1, (2, 1): 2 x 2}
+blocks = {lam: gl_irrep(lam, g) @ b for lam, b in blocks.items()}  # g on every factor
+apply_inverse_schur_transform(blocks, d=2)                         # -> (g x g x g) psi
 ```
 
 ## Testing

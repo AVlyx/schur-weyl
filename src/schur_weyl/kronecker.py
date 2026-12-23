@@ -31,6 +31,7 @@ from functools import lru_cache
 from math import factorial, prod
 
 from . import _backend
+from ._validation import as_partition
 from .character import _character
 from .symmetric_group import (
     permutation_conjugacy_class_size,
@@ -78,10 +79,11 @@ def kronecker_coefficient(*partitions_: tuple[int, ...]) -> int:
     """
     if not partitions_:
         raise ValueError("Provide at least one partition")
+    partitions_ = tuple(as_partition(partition) for partition in partitions_)
     k: int = sum(partitions_[0])
     if not all(sum(partition) == k for partition in partitions_):
         raise ValueError("All partitions_ must belong to the same symmetric group Sn")
-    rows = [_character_row(tuple(part for part in partition if part)) for partition in partitions_]
+    rows = [_character_row(partition) for partition in partitions_]
     total = sum(size * prod(chars) for size, *chars in zip(_class_sizes(k), *rows))
     coefficient, remainder = divmod(total, factorial(k))
     assert remainder == 0, "a character inner product must be an integer"

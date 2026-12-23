@@ -18,6 +18,7 @@ from schur_weyl.schur_transform import (
     _schur_transform_dense,
     _tableau_walk,
     _weight_spaces,
+    apply_inverse_schur_transform,
     apply_schur_transform,
 )
 from schur_weyl.young_diagrams import _partitions_python
@@ -189,6 +190,49 @@ def test_apply_schur_transform_matches_numpy(d, n, batch, complex_input, monkeyp
     for lam in compiled:
         assert compiled[lam].dtype == reference[lam].dtype
         assert np.allclose(compiled[lam], reference[lam], atol=1e-12)
+
+
+@pytest.mark.parametrize("d,n", [(2, 1), (2, 5), (3, 4), (3, 6)])
+@pytest.mark.parametrize("batch", [(), (4,), (2, 3), (0,)])
+@pytest.mark.parametrize("complex_input", [False, True])
+def test_apply_inverse_schur_transform_matches_numpy(d, n, batch, complex_input, monkeypatch):
+    blocks = {}
+    for seed, lam in enumerate(_partitions_python(n, n, d, 0)):
+        shape = (len(_packed_layout(lam, d)[2]), len(syt_basis(lam))) + batch
+        blocks[lam] = _rng(seed).normal(size=shape)
+        if complex_input:
+            blocks[lam] = blocks[lam] + 1j * _rng(seed + 100).normal(size=shape)
+    compiled = apply_inverse_schur_transform(blocks, d)
+    # Fortran-ordered blocks are converted for the kernel
+    fortran = apply_inverse_schur_transform({lam: np.asfortranarray(b) for lam, b in blocks.items()}, d)
+    assert np.array_equal(fortran, compiled)
+    monkeypatch.setattr(_backend, "core", None)
+    reference = apply_inverse_schur_transform(blocks, d)
+    assert compiled.dtype == reference.dtype and compiled.shape == reference.shape
+    assert np.allclose(compiled, reference, atol=1e-12)
+
+
+def test_inverse_kernel_rejects_malformed_input():
+    lam, d = (2, 1), 3
+    _, _, starts, moves, v0 = _packed_layout(lam, d)
+    index, depth, ks, rs = _tableau_walk(lam)
+    blocks = np.ones((len(starts), len(index), 2))
+    assert core.schur_apply_inverse(v0, moves, index, depth, ks, rs, starts, blocks).shape == (len(v0), 2)
+    leaves_column = moves.copy()
+    leaves_column[0, 0] = len(v0) - 1  # a valid entry, but of the last column
+    bad = [
+        (v0, leaves_column, index, depth, ks, rs, starts, blocks),
+        (v0, moves + len(v0), index, depth, ks, rs, starts, blocks),
+        (v0, moves, index + len(index), depth, ks, rs, starts, blocks),
+        (v0, moves, index, depth, ks + 5, rs, starts, blocks),
+        (v0, moves, index, depth, ks, rs, starts + len(v0), blocks),
+        (v0, moves, index, depth, ks, rs, starts, blocks[1:]),
+        (v0, moves, index, depth, ks, rs, starts, blocks[:, :1].copy()),
+        (v0, moves, index, depth, ks, rs, starts, blocks[..., 0].copy()),
+    ]
+    for args in bad:
+        with pytest.raises(ValueError):
+            core.schur_apply_inverse(*args)
 
 
 def test_float32_input_takes_the_numpy_path_with_the_same_result():

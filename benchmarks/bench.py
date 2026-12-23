@@ -17,8 +17,10 @@ import time
 import numpy as np
 
 from schur_weyl import (
+    apply_inverse_schur_transform,
     apply_isotypic_proj,
     apply_schur_transform,
+    gl_irrep,
     inverse_kostka_matrix,
     isotypic_proj,
     kostka_matrix,
@@ -72,6 +74,9 @@ BENCHMARKS = {
     "apply_schur_transform d=3 n=9": lambda: apply_schur_transform(_tensor(3, 9)),
     "apply_schur_transform d=4 n=7": lambda: apply_schur_transform(_tensor(4, 7)),
     "apply_schur_transform d=2 n=14": lambda: apply_schur_transform(_tensor(2, 14)),
+    "schur round trip d=3 n=8": lambda: apply_inverse_schur_transform(apply_schur_transform(_tensor(3, 8)), 3),
+    "schur round trip d=2 n=14": lambda: apply_inverse_schur_transform(apply_schur_transform(_tensor(2, 14)), 2),
+    "gl_irrep((4,3,1), 3x3)": lambda: gl_irrep((4, 3, 1), np.arange(9.0).reshape(3, 3)),
 }
 
 

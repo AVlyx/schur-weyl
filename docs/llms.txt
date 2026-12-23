@@ -169,6 +169,28 @@ Q.shape                                 # (4, 2, 2, 2, 5) -- axes 0 and 4 ride a
 sum(apply_isotypic_proj(T, lam, axes=(1, 2, 3)) for lam in partitions(3))  # == T
 ```
 
+## Schur transform
+
+A real orthogonal `U` that block-diagonalizes both actions: `U P(sigma) U^T` is the direct sum of
+`1 (x) rho^lambda(sigma)`, and `U g^(tensor n) U^T` that of `q_lambda(g) (x) 1`.
+`apply_schur_transform` returns `U psi` as one block per `lambda`, of shape
+`(dim_weyl, dim_specht) + batch`, without building `U`; `apply_inverse_schur_transform` goes back
+(blocks left out count as zero). `young_orthogonal(lam, sigma)` and `gl_irrep(lam, g)` are the
+matrices of `rho^lambda` and `q_lambda` in the bases of the blocks.
+
+```python
+import numpy as np
+from schur_weyl import apply_schur_transform, apply_inverse_schur_transform, gl_irrep
+
+psi = np.random.default_rng(0).normal(size=(2, 2, 2))
+blocks = apply_schur_transform(psi)                 # {(3,): shape (4, 1), (2, 1): shape (2, 2)}
+apply_inverse_schur_transform(blocks, d=2)          # == psi
+
+g = np.array([[1.0, 2.0], [3.0, 4.0]])
+rotated = {lam: gl_irrep(lam, g) @ b for lam, b in blocks.items()}
+apply_inverse_schur_transform(rotated, d=2)         # == (g x g x g) psi
+```
+
 ## Schur-Weyl measure
 
 Measure `k` i.i.d. copies of a state `rho` in the Schur basis and you get a random partition, with
