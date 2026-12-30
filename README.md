@@ -141,6 +141,22 @@ zensical serve
 
 Bug reports, questions and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Citing
+
+If you use `schur-weyl` in your research, please cite the paper it was developed for:
+
+```bibtex
+@misc{vancleemput2026entanglement,
+  title         = {Entanglement measures and {LOCC} conversion criteria from {Schur}--{Weyl} duality},
+  author        = {van Cleemput, Anton and G{\"u}hne, Otfried and Rico, Albert},
+  year          = {2026},
+  eprint        = {2610.37785},
+  archivePrefix = {arXiv},
+  primaryClass  = {quant-ph},
+  doi           = {10.48550/arXiv.2610.37785},
+}
+```
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

@@ -28,14 +28,14 @@ operators too.
 pip install schur-weyl
 ```
 
-Requires Python ≥ 3.11. The only runtime dependency is `numpy`. A compiled C++
+Requires Python ≥ 3.10. The only runtime dependency is `numpy`. A compiled C++
 extension, included in the wheels on PyPI, speeds up the expensive routines.
 The pure-Python implementation gives the same results: it is the reference the
 extension is tested against, and it handles the inputs the extension does not
 take. `backend()` says whether the extension is loaded.
 `set_num_threads()` sets how many threads it may use on large inputs.
 For local development, install it editable with the `dev` extra, which adds
-`pytest` and `ruff` and compiles the extension:
+`pytest`, `ruff` and `scipy` and compiles the extension:
 
 ```bash
 pip install -e ".[dev]"
@@ -83,8 +83,10 @@ character orthogonality, $P_\lambda^2 = P_\lambda$ — rather than fixed outputs
 License.
 """
 
+from importlib.metadata import PackageNotFoundError, version
+
 from ._backend import backend, get_num_threads, set_num_threads
-from .young_diagrams import partitions, partition_conjugate, hook_lenght, cells, majorizes, addable_corners, removable_corners, is_in_partition
+from .young_diagrams import partitions, partition_conjugate, hook_length, cells, majorizes, addable_corners, removable_corners, is_in_partition
 from .dimensions import dim_specht, dim_weyl
 from .tableaux import (
     standard_young_tableaux,
@@ -112,4 +114,12 @@ from .character import character_table
 from .sw_measure import schur_weyl_measure
 from .isotypic import isotypic_proj, apply_isotypic_proj
 from .kronecker import kronecker_coefficient
+from .young_orthonormal import young_orthogonal
 from .schur_transform import schur_transform, schur_transform_matrix, apply_schur_transform, apply_inverse_schur_transform, gl_irrep, symmetric_subspace_isometry
+
+try:
+    __version__ = version("schur-weyl")
+except PackageNotFoundError:  # imported from a source tree that is not installed
+    __version__ = "unknown"
+
+del PackageNotFoundError, version

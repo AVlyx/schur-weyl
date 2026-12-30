@@ -29,7 +29,7 @@ pip install schur-weyl
 ```
 
 For local development (clone the repo, run the tests), install editable with the `dev` extra,
-which pulls in `pytest` and `ruff` and compiles the extension (a C++17 compiler is needed; MSVC on
+which pulls in `pytest`, `ruff` and `scipy` and compiles the extension (a C++17 compiler is needed; MSVC on
 Windows):
 
 ```bash
@@ -66,11 +66,11 @@ formula turns those numbers into the dimension of the Specht module:
     f^lambda = n! / product over boxes (i,j) in lambda of h(i,j)
 
 ```python
-from schur_weyl import partitions, partition_conjugate, hook_lenght, dim_specht
+from schur_weyl import partitions, partition_conjugate, hook_length, dim_specht
 
 [*partitions(5, max_part=2)]        # [(2, 2, 1), (2, 1, 1, 1), (1, 1, 1, 1, 1)]
 partition_conjugate((4, 3, 1))      # (3, 2, 2, 1)   -- transpose the diagram
-hook_lenght((4, 3, 1), 0, 0)        # 6
+hook_length((4, 3, 1), 0, 0)        # 6
 dim_specht((3, 2, 1))               # 16
 ```
 
@@ -169,6 +169,22 @@ Q.shape                                 # (4, 2, 2, 2, 5) -- axes 0 and 4 ride a
 sum(apply_isotypic_proj(T, lam, axes=(1, 2, 3)) for lam in partitions(3))  # == T
 ```
 
+## Symmetric polynomials
+
+`SymmetricPolynomial` holds a polynomial by its coefficients in the Schur basis. It converts from
+the other bases, evaluates, multiplies, and gives the operator `O_P` on tensor space with
+`tr(O_P sigma^(tensor n)) = P(spec sigma)`.
+
+```python
+from schur_weyl import SymmetricPolynomial, littlewood_richardson
+
+littlewood_richardson((2, 1), (1,))   # [(1, (3, 1)), (1, (2, 2)), (1, (2, 1, 1))]
+
+S_L = SymmetricPolynomial.from_power_sums({(): 1, (2,): -1})   # 1 - tr(rho^2)
+S_L([0.5, 0.5])                       # 0.5
+O = S_L.observable(d=2)               # tr(O rho^(x2)) = 1 - tr(rho^2) for every qubit state rho
+```
+
 ## Schur transform
 
 A real orthogonal `U` that block-diagonalizes both actions: `U P(sigma) U^T` is the direct sum of
@@ -220,7 +236,7 @@ schur_weyl_measure(spectrum=[0.7, 0.3], k=4)
 - [isotypic](https://github.com/AVlyx/schur-weyl/blob/main/src/schur_weyl/isotypic.py): Isotypic projectors on tensor space, from class sums of the permutation action or, beyond small `n`, from Jucys-Murphy elements; `apply_isotypic_proj` applies `P_lambda` along chosen axes of a tensor without materialising the matrix
 - [sw_measure](https://github.com/AVlyx/schur-weyl/blob/main/src/schur_weyl/sw_measure.py): The Schur-Weyl measure for i.i.d. copies of a state
 - [young_orthonormal](https://github.com/AVlyx/schur-weyl/blob/main/src/schur_weyl/young_orthonormal.py): Young's orthogonal form: explicit irrep matrices indexed by standard tableaux, and the Jucys-Murphy elements
-- [schur_transform](https://github.com/AVlyx/schur-weyl/blob/main/src/schur_weyl/schur_transform.py): The Schur transform: a real orthogonal `U` that block-diagonalizes both the `S_n` and the `GL_d` action on `(C^d)^(tensor n)`, also given as one isometry per standard tableau (dense, or scipy sparse with `sparse=True`); `apply_schur_transform` applies `U` to a tensor without building it; `symmetric_subspace_isometry` gives the isometry onto the symmetric subspace
+- [schur_transform](https://github.com/AVlyx/schur-weyl/blob/main/src/schur_weyl/schur_transform.py): The Schur transform: a real orthogonal `U` that block-diagonalizes both the `S_n` and the `GL_d` action on `(C^d)^(tensor n)`, also given as one isometry per standard tableau (dense, or scipy sparse with `sparse=True`); `apply_schur_transform` applies `U` to a tensor without building it, and `apply_inverse_schur_transform` goes back; `gl_irrep` gives the irrep matrices of `GL_d`; `symmetric_subspace_isometry` gives the isometry onto the symmetric subspace
 
 Every function carries a docstring with worked examples.
 
@@ -229,4 +245,5 @@ Every function carries a docstring with worked examples.
 - [Documentation site](https://avlyx.github.io/schur-weyl/): the same material, one page per module, generated from the module and function docstrings
 - [Source repository](https://github.com/AVlyx/schur-weyl): full source, MIT licensed
 - [PyPI package](https://pypi.org/project/schur-weyl/): released versions
+- [Changelog](https://github.com/AVlyx/schur-weyl/blob/main/CHANGELOG.md): what changed in each release
 - [Test suite](https://github.com/AVlyx/schur-weyl/tree/main/tests): checks closed-form identities (sum of `(f^lambda)^2 = n!`, character orthogonality, `P_lambda^2 = P_lambda`) rather than fixed outputs

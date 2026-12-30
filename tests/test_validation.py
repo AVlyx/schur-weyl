@@ -12,7 +12,7 @@ NOT_PARTITIONS = [(1, 2), (2, 0, 1), (2, -1), (2.5, 1), ("a",), 3, None]
 
 TAKES_A_PARTITION = {
     "partition_conjugate": sw.partition_conjugate,
-    "hook_lenght": lambda lam: sw.hook_lenght(lam, 0, 0),
+    "hook_length": lambda lam: sw.hook_length(lam, 0, 0),
     "cells": sw.cells,
     "majorizes, first": lambda lam: sw.majorizes(lam, (2, 1)),
     "majorizes, second": lambda lam: sw.majorizes((2, 1), lam),
@@ -129,8 +129,8 @@ def test_other_bad_integers_are_rejected():
         lambda: yo.jucys_murphy((2, 1), 0),
         lambda: yo.jucys_murphy((2, 1), 4),
         lambda: yo.jucys_murphy_contents((2, 1), 4),
-        lambda: sw.hook_lenght((2, 1), 1, 1),
-        lambda: sw.hook_lenght((2, 1), -1, 0),
+        lambda: sw.hook_length((2, 1), 1, 1),
+        lambda: sw.hook_length((2, 1), -1, 0),
         lambda: sw.majorizes((2, 1), (2,)),
         lambda: sw.kostka((2, 1), (4, -1)),
         lambda: character((2, 1), (4, -1)),

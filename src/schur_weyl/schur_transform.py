@@ -433,7 +433,7 @@ def symmetric_subspace_isometry(d: int, k: int, sparse: bool = False) -> np.ndar
     lists them): the sum of the distinct rearrangements of the word, divided by the square
     root of their number. V is real, V^T V = 1, and V V^T is the projector onto the
     symmetric subspace, isotypic_proj((k,), d). It is the lam = (k) block of the Schur
-    transform, schur_transform(d, k)[(k,)][0], computed directly and exactly.
+    transform, `schur_transform(d, k)[(k,)][0]`, computed directly and exactly.
 
     Args:
         d (int): The local dimension

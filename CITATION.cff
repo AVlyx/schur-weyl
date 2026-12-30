@@ -1,0 +1,46 @@
+cff-version: 1.2.0
+message: "If you use schur-weyl in your research, please cite the paper below, for which it was developed."
+title: "schur-weyl: Schur–Weyl duality on tensor space in Python"
+type: software
+abstract: >-
+  A Python package for Schur–Weyl duality: the combinatorics that label the blocks of tensor
+  space (partitions, Young tableaux, characters of the symmetric group, Schur polynomials,
+  Kronecker and Littlewood–Richardson coefficients) and the linear algebra that acts on them
+  (isotypic projectors, Young's orthogonal form and the Schur transform). It depends only on
+  NumPy, with optional compiled C++ kernels.
+authors:
+  - family-names: "Van Cleemput"
+    given-names: "Anton"
+    affiliation: "Sorbonne Université, CNRS, LIP6, F-75005 Paris, France; Naturwissenschaftlich-Technische Fakultät, Universität Siegen, Walter-Flex-Straße 3, 57068 Siegen, Germany"
+    orcid: "https://orcid.org/0009-0005-3744-3774"
+  # - family-names: "Gühne"
+  #   given-names: "Otfried"
+  #   affiliation: "Naturwissenschaftlich-Technische Fakultät, Universität Siegen, Walter-Flex-Straße 3, 57068 Siegen, Germany"
+  #   orcid: "https://orcid.org/0000-0002-6033-0867"
+  - family-names: "Rico"
+    given-names: "Albert"
+    affiliation: "Naturwissenschaftlich-Technische Fakultät, Universität Siegen, Walter-Flex-Straße 3, 57068 Siegen, Germany"
+    orcid: "https://orcid.org/0000-0001-8211-499X"
+license: MIT
+repository-code: "https://github.com/AVlyx/schur-weyl"
+url: "https://avlyx.github.io/schur-weyl/"
+repository-artifact: "https://pypi.org/project/schur-weyl/"
+keywords:
+  - "representation theory"
+  - "symmetric group"
+  - "Schur–Weyl duality"
+  - "quantum information"
+preferred-citation:
+  type: article
+  title: "Entanglement measures and LOCC conversion criteria from Schur–Weyl duality"
+  authors:
+    - family-names: "van Cleemput"
+      given-names: "Anton"
+    - family-names: "Gühne"
+      given-names: "Otfried"
+    - family-names: "Rico"
+      given-names: "Albert"
+  year: 2026
+  journal: "arXiv preprint arXiv:2610.37785"
+  doi: "10.48550/arXiv.2610.37785"
+  url: "https://arxiv.org/abs/2610.37785"

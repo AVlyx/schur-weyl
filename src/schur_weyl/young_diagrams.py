@@ -10,14 +10,14 @@ everything below it; its *content* is $c(i, j) = j - i$. The two numbers give
 the dimension formulas of [`dimensions`][schur_weyl.dimensions.dim_specht].
 
 Examples:
-    >>> from schur_weyl import partitions, partition_conjugate, hook_lenght
+    >>> from schur_weyl import partitions, partition_conjugate, hook_length
     >>> [*partitions(4)]
     [(4,), (3, 1), (2, 2), (2, 1, 1), (1, 1, 1, 1)]
     >>> [*partitions(5, max_part=2)]
     [(2, 2, 1), (2, 1, 1, 1), (1, 1, 1, 1, 1)]
     >>> partition_conjugate((4, 3, 1))
     (3, 2, 2, 1)
-    >>> hook_lenght((4, 3, 1), 0, 0)
+    >>> hook_length((4, 3, 1), 0, 0)
     6
 """
 
@@ -129,20 +129,20 @@ def partition_conjugate(lam: tuple[int, ...]) -> tuple[int, ...]:
     return tuple(result)
 
 
-def hook_lenght(lam: tuple[int, ...], i: int, j: int) -> int:
-    """The hook lenght at index ()
+def hook_length(lam: tuple[int, ...], i: int, j: int) -> int:
+    """The hook length of the cell (i, j): the cell, those to its right and those below it.
 
     Args:
         lam (tuple[int, ...]): The partition
         i (int): the row index (0-indexed)
         j (int): the column index (0-indexed)
     Returns:
-        int: The hook lenght
+        int: The hook length
 
     Examples:
-        >>> hook_lenght((4, 3, 1), 0, 0)
+        >>> hook_length((4, 3, 1), 0, 0)
         6
-        >>> hook_lenght((4, 3, 3, 2), 2, 1)
+        >>> hook_length((4, 3, 3, 2), 2, 1)
         3
     """
     lam = as_partition(lam)
@@ -152,7 +152,7 @@ def hook_lenght(lam: tuple[int, ...], i: int, j: int) -> int:
 
 
 def _hook_length(lam: tuple[int, ...], i: int, j: int) -> int:
-    """hook_lenght, for a partition and a cell known to be valid."""
+    """hook_length, for a partition and a cell known to be valid."""
     return (lam[i] - j) + sum(1 for l in range(i + 1, len(lam)) if lam[l] > j)  # (arm + 1) + leg
 
 

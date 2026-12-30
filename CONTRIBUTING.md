@@ -8,7 +8,7 @@ Open an [issue](https://github.com/AVlyx/schur-weyl/issues). For a bug, include:
 
 - what you ran, as a short snippet that reproduces it;
 - what you expected, and what happened instead (the full traceback, if there is one);
-- the version (`importlib.metadata.version("schur-weyl")`), `schur_weyl.backend()`, your
+- the version (`schur_weyl.__version__`), `schur_weyl.backend()`, your
   Python version and your platform.
 
 If a result looks wrong, try it again with `SCHUR_WEYL_PURE_PYTHON=1` set before importing:
@@ -29,6 +29,7 @@ Questions about using the package, and ideas for new features, also go in an iss
 3. Make your change, with tests. Tests live in `tests/` and mirror the module layout; prefer
    checking an identity (an orthogonality relation, a dimension count, a projector squaring
    to itself) over comparing against stored output.
+   Add a line to the "Unreleased" section of `CHANGELOG.md` if users will notice the change.
 4. Run the checks:
 
    ```bash

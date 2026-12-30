@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "schur-weyl"
-version = "1.1.1"
+version = "1.2.0"
 description = "Tools from Schur-Weyl duality"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,6 +21,7 @@ docs = ["zensical", "mkdocstrings-python"]
 [project.urls]
 Homepage = "https://github.com/AVlyx/schur-weyl"
 Documentation = "https://avlyx.github.io/schur-weyl/"
+Changelog = "https://github.com/AVlyx/schur-weyl/blob/main/CHANGELOG.md"
 
 [tool.scikit-build]
 minimum-version = "build-system.requires"
